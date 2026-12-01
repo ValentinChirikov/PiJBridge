@@ -17,6 +17,7 @@ class BridgeSettings : PersistentStateComponent<BridgeSettings.State> {
         var shareDiagnostics: Boolean = true,
         var bindAllInterfaces: Boolean = false,
         var hideToolbarButton: Boolean = false,
+        var autoInstallExtension: Boolean = true,
     )
 
     private var state = State()

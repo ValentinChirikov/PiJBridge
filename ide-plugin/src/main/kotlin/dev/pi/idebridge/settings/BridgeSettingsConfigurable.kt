@@ -11,7 +11,7 @@ import dev.pi.idebridge.bridge.BridgeService
 import dev.pi.idebridge.bridge.tools.SelectionTool
 import javax.swing.JComponent
 
-/** Settings › Tools › Pi IDE Bridge. Exposes all six State fields; pushes settings_changed on apply. */
+/** Settings › Tools › Pi IDE Bridge. Exposes all State fields; pushes settings_changed on apply. */
 class BridgeSettingsConfigurable : SearchableConfigurable {
 
     private var panel: DialogPanel? = null
@@ -38,6 +38,8 @@ class BridgeSettingsConfigurable : SearchableConfigurable {
             row { checkBox("Share diagnostics").bindSelected(state::shareDiagnostics) }
             row { checkBox("Bind bridge server to all interfaces (0.0.0.0)").bindSelected(state::bindAllInterfaces) }
             row { checkBox("Hide toolbar button").bindSelected(state::hideToolbarButton) }
+            row { checkBox("Auto-install/update the pi extension").bindSelected(state::autoInstallExtension)
+                .comment("On project startup, install/update the bundled pi-ide extension into pi's extensions dir.") }
         }
         panel = p
         return p

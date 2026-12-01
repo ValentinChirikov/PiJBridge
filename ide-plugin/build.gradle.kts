@@ -78,6 +78,22 @@ tasks {
         coroutinesJavaAgentFile.set(null as java.io.File?)
         coroutinesJavaAgentFile.convention(null as org.gradle.api.file.RegularFile?)
     }
+    // Bundle the zero-dep pi extension (single source of truth: ../pi-extension) into
+    // plugin resources so the plugin can auto-install/update it on startup.
+    val bundleExtension by registering(Copy::class) {
+        from(project.file("../pi-extension"))
+        include("src/**", "package.json")
+        into(layout.buildDirectory.dir("bundled-extension"))
+        doLast {
+            val dir = layout.buildDirectory.dir("bundled-extension").get().asFile
+            val rels = dir.walkTopDown().filter { it.isFile }
+                .map { it.relativeTo(dir).invariantSeparatorsPath }.sorted()
+            File(dir, "manifest.txt").writeText(rels.joinToString("\n"))
+        }
+    }
+    processResources {
+        from(bundleExtension) { into("bundled-extension") }
+    }
     test {
         useJUnitPlatform()
         testLogging {
