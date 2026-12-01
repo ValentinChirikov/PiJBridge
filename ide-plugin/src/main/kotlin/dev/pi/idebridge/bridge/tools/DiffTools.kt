@@ -189,6 +189,8 @@ object DiffTools {
         request.putUserData(DiffUserDataKeys.FORCE_READ_ONLY_CONTENTS, booleanArrayOf(true, false))
         request.putUserData(DiffUserDataKeys.PREFERRED_FOCUS_SIDE, Side.RIGHT)
 
+        val chain = SimpleDiffRequestChain(request)
+
         fun apply() {
             if (!applied.compareAndSet(false, true)) return
             val finalText = ((proposedContent as? DocumentContent)?.document?.text ?: newContents)
@@ -204,11 +206,13 @@ object DiffTools {
                 originalFile.refresh(false, false)
             }
             result.complete(ToolResult(listOf("FILE_SAVED", finalText)))
+            closeTab(project, chain)
         }
 
         fun reject() {
             if (!applied.compareAndSet(false, true)) return
             result.complete(ToolResult.text("DIFF_REJECTED"))
+            closeTab(project, chain)
         }
 
         val rejectAction = object : AnAction("Reject", "Reject the change and revert to the original file", AllIcons.Actions.Cancel) {
@@ -224,7 +228,6 @@ object DiffTools {
         actions.add(applyAction)
         request.putUserData(DiffUserDataKeysEx.CONTEXT_ACTIONS, actions)
 
-        val chain = SimpleDiffRequestChain(request)
         val rejectButton = JButton("Reject", AllIcons.Actions.Cancel).apply { addActionListener { reject() } }
         val applyButton = JButton("Apply", AllIcons.Actions.Checked).apply { addActionListener { apply() } }
         val buttons = JPanel().apply { add(rejectButton); add(applyButton) }
