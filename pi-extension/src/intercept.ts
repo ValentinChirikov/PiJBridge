@@ -3,6 +3,7 @@ import { isToolCallEventType, type ExtensionAPI } from "@earendil-works/pi-codin
 import type { BridgeClient } from "./client.ts";
 import type { SettingsCache } from "./settings.ts";
 import { normalizePath, isInsideWorkspace, workspaceRelative } from "./paths.ts";
+import { PermissionGate } from "./permissions.ts";
 
 /**
  * Sequential in-memory replace; each oldText must occur exactly once at apply time.
@@ -42,12 +43,19 @@ export function setupInterception(
 ): void {
   const fileLocks = new Map<string, Promise<unknown>>();
 
+  // Defer to pi-permission-system when it is present and auto-approve covers own
+  // asks (option A): it adjudicates edit/write itself, so no IDE diff is opened.
+  const gate = new PermissionGate();
+  pi.events?.on?.("permissions:ready", () => gate.markPresent());
+  pi.events?.on?.("permissions:decision", (e: any) => gate.observe(e));
+
   pi.on("tool_call", async (event, ctx) => {
     const isWrite = isToolCallEventType("write", event);
     const isEdit = isToolCallEventType("edit", event);
     if (!isWrite && !isEdit) return;
     if (settings.current.diffReviewMode !== "intercept") return;
     if (client.state !== "connected") return;
+    if (gate.shouldSkipDiff) return; // permission-system auto-approve adjudicates
 
     const path = normalizePath((event.input as any).path);
     if (!isInsideWorkspace(path, workspaceFolders)) return;

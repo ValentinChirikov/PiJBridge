@@ -15,11 +15,16 @@ const info = (port: number): IdeInfo => ({ port, authToken: "tok", workspaceFold
 
 function fakePi() {
   const handlers = new Map<string, Function[]>();
+  const eventHandlers = new Map<string, Function[]>();
   return {
     on(event: string, h: Function) { if (!handlers.has(event)) handlers.set(event, []); handlers.get(event)!.push(h); },
     async fire(event: string, obj: any, ctx: any): Promise<any[]> {
       return Promise.all((handlers.get(event) ?? []).map((h) => h(obj, ctx)));
     },
+    events: {
+      on(ch: string, h: Function) { if (!eventHandlers.has(ch)) eventHandlers.set(ch, []); eventHandlers.get(ch)!.push(h); },
+    },
+    fireEvent(ch: string, payload: any) { for (const h of eventHandlers.get(ch) ?? []) h(payload); },
   };
 }
 
@@ -69,6 +74,45 @@ function tempWorkspace() {
 
 const writeEvent = (path: string, content: string) => ({ toolName: "write", toolCallId: "t1", input: { path, content } });
 const editEvent = (path: string, edits: any[]) => ({ toolName: "edit", toolCallId: "t1", input: { path, edits } });
+
+test("auto-approve active (permission-system present) skips the diff entirely", async () => {
+  const ws = tempWorkspace();
+  const path = join(ws.dir, "a.kt");
+  let diffSent = false;
+  const srv = await makeServer((m) => { if (m.method === "openDiff") diffSent = true; });
+  const client = await connectedClient(srv.port);
+  const pi = fakePi();
+  try {
+    setupInterception(pi as any, client, new SettingsCache(), ws.folders);
+    pi.fireEvent("permissions:ready", { sessionId: "s1" });
+    pi.fireEvent("permissions:decision", { resolution: "auto_approved", forwarding: null });
+    const ev = writeEvent(path, "hello");
+    const res = await pi.fire("tool_call", ev, { signal: undefined });
+    assert.equal(diffSent, false, "no openDiff when auto-approve adjudicates");
+    assert.equal(res.find((r) => r?.block), undefined, "pass-through, no block");
+    assert.equal(ev.input.content, "hello", "input untouched");
+  } finally {
+    client.close(); await srv.close(); ws.cleanup();
+  }
+});
+
+test("ask mode (user-prompt decision) still opens the diff", async () => {
+  const ws = tempWorkspace();
+  const path = join(ws.dir, "a.kt");
+  let captured: any = null;
+  const srv = await makeServer((m, sock) => { if (m.method === "openDiff") { captured = m.params; reply(sock, m.id, ["FILE_SAVED", m.params.new_file_contents]); } });
+  const client = await connectedClient(srv.port);
+  const pi = fakePi();
+  try {
+    setupInterception(pi as any, client, new SettingsCache(), ws.folders);
+    pi.fireEvent("permissions:ready", { sessionId: "s1" });
+    pi.fireEvent("permissions:decision", { resolution: "user_approved" });
+    await pi.fire("tool_call", writeEvent(path, "hello"), { signal: undefined });
+    assert.ok(captured, "diff still opens in ask mode");
+  } finally {
+    client.close(); await srv.close(); ws.cleanup();
+  }
+});
 
 test("write new file diffs against empty; single-writer invariant; extension never writes", async () => {
   const ws = tempWorkspace();
