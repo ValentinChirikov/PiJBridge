@@ -1,0 +1,36 @@
+<idea-plugin>
+    <id>dev.pi.idebridge</id>
+    <name>Pi IDE Bridge</name>
+    <vendor>pi</vendor>
+
+    <description><![CDATA[
+    Bridges the pi coding agent to this IDE: launch pi in the terminal, review every
+    pi edit in the IDE diff viewer, share live selection and diagnostics, and click
+    file paths in terminal output. Requires the companion pi-ide extension.
+    ]]></description>
+
+    <depends>com.intellij.modules.platform</depends>
+    <depends optional="true" config-file="plugin-terminal.xml">org.jetbrains.plugins.terminal</depends>
+
+    <extensions defaultExtensionNs="com.intellij">
+        <postStartupActivity implementation="dev.pi.idebridge.startup.PiBridgeStartup"/>
+        <diff.DiffExtension implementation="dev.pi.idebridge.bridge.DiffViewerExtension"/>
+        <notificationGroup id="Pi IDE Bridge" displayType="BALLOON"/>
+        <consoleFilterProvider implementation="dev.pi.idebridge.terminal.PiConsoleFilterProvider"/>
+        <applicationConfigurable parentId="tools" instance="dev.pi.idebridge.settings.BridgeSettingsConfigurable"
+                                 id="dev.pi.idebridge.settings" displayName="Pi IDE Bridge"/>
+    </extensions>
+
+    <actions>
+        <action id="PiBridge.SendToPi" class="dev.pi.idebridge.actions.SendToPiAction"
+                text="Send to Pi" description="Paste an @file#Lx-y reference for the selection into pi">
+            <keyboard-shortcut keymap="$default" first-keystroke="ctrl alt K"/>
+            <add-to-group group-id="EditorPopupMenu" anchor="last"/>
+        </action>
+        <action id="PiBridge.OpenPiInTerminal" class="dev.pi.idebridge.actions.OpenPiInTerminalAction"
+                text="pi" description="Open pi in the built-in terminal">
+            <keyboard-shortcut keymap="$default" first-keystroke="ctrl ESCAPE"/>
+            <add-to-group group-id="MainToolbarRight" anchor="last"/>
+        </action>
+    </actions>
+</idea-plugin>

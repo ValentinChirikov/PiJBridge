@@ -1,0 +1,8 @@
+/tools/
+.gradle/
+ide-plugin/build/
+ide-plugin/.gradle/
+ide-plugin/.intellijPlatform/
+pi-extension/node_modules/
+pi-extension/dist/
+*.log

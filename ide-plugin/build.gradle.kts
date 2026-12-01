@@ -1,0 +1,96 @@
+import org.jetbrains.intellij.platform.gradle.IntelliJPlatformType
+import org.jetbrains.intellij.platform.gradle.TestFrameworkType
+
+plugins {
+    java
+    id("org.jetbrains.kotlin.jvm") version "2.0.21"
+    id("org.jetbrains.kotlin.plugin.serialization") version "2.0.21"
+    id("org.jetbrains.intellij.platform") version "2.5.0"
+}
+
+group = "dev.pi.idebridge"
+version = "0.1.0"
+
+kotlin {
+    jvmToolchain(21)
+}
+
+repositories {
+    mavenCentral()
+    intellijPlatform {
+        defaultRepositories()
+    }
+}
+
+// The IntelliJ platform provides its own (patched) kotlinx-coroutines. Bundling the
+// plain Maven coroutines that Ktor pulls in causes a classloader conflict at runtime
+// (ServiceConfigurationError: CoroutineExceptionHandlerImpl not a subtype). Use the
+// platform's coroutines instead — they are on the compile/test classpath via the IDE.
+// Exclude coroutines from the RUNTIME classpath only (what gets packaged into the
+// plugin lib). Compile and test classpaths keep it; at runtime the IDE provides its own.
+configurations.matching { it.name == "runtimeClasspath" }.configureEach {
+    exclude(group = "org.jetbrains.kotlinx", module = "kotlinx-coroutines-core")
+    exclude(group = "org.jetbrains.kotlinx", module = "kotlinx-coroutines-core-jvm")
+}
+
+dependencies {
+    intellijPlatform {
+        create(IntelliJPlatformType.IntellijIdeaCommunity, "2024.2.5")
+        bundledPlugin("org.jetbrains.plugins.terminal")
+        testFramework(TestFrameworkType.Platform)
+    }
+
+    implementation("io.ktor:ktor-server-cio:3.0.2")
+    implementation("io.ktor:ktor-server-websockets:3.0.2")
+    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.8.1")
+
+    testImplementation("org.junit.jupiter:junit-jupiter:5.11.3")
+    testRuntimeOnly("org.junit.platform:junit-platform-launcher")
+    testImplementation("io.ktor:ktor-client-cio:3.0.2")
+    testImplementation("io.ktor:ktor-client-websockets:3.0.2")
+}
+
+intellijPlatform {
+    pluginConfiguration {
+        id = "dev.pi.idebridge"
+        name = "Pi IDE Bridge"
+        version = project.version.toString()
+        ideaVersion {
+            sinceBuild = "242"
+            untilBuild = provider { null }
+        }
+    }
+}
+
+intellijPlatformTesting {
+    runIde {
+        register("runLocalIde") {
+            localPath.set(file("C:/Program Files/JetBrains/IntelliJ IDEA 2025.3.4"))
+        }
+    }
+}
+
+tasks {
+    // Workaround: plugin 2.5.0 resolves an empty coroutines-debug agent jar for the
+    // local 2025.3 IDE (build 253) -> ClassNotFoundException: AgentPremain at premain.
+    // Drop the -javaagent entirely; it is only a coroutine-debugging aid.
+    withType<org.jetbrains.intellij.platform.gradle.tasks.RunIdeTask>().configureEach {
+        coroutinesJavaAgentFile.set(null as java.io.File?)
+        coroutinesJavaAgentFile.convention(null as org.gradle.api.file.RegularFile?)
+    }
+    test {
+        useJUnitPlatform()
+        testLogging {
+            events("passed", "failed", "skipped")
+            showStandardStreams = false
+        }
+        // The IntelliJ platform bundles an older Ktor (lib-client.jar) that otherwise
+        // shadows our Ktor 3.0.2 on the test classpath (NoSuchMethodError in ByteChannel).
+        // Prepend our resolved Ktor jars so the version we compile against wins at runtime.
+        doFirst {
+            val ktorJars = configurations.testRuntimeClasspath.get()
+                .filter { it.name.startsWith("ktor-") }
+            classpath = project.files(ktorJars) + classpath
+        }
+    }
+}

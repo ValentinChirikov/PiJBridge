@@ -1,0 +1,296 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { WebSocketServer, type WebSocket } from "ws";
+import type { AddressInfo } from "node:net";
+import { mkdtempSync, writeFileSync, readFileSync, existsSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { BridgeClient } from "../src/client.ts";
+import type { IdeInfo } from "../src/discovery.ts";
+import { SettingsCache } from "../src/settings.ts";
+import { normalizePath } from "../src/paths.ts";
+import { applyEditsInMemory, setupInterception } from "../src/intercept.ts";
+
+const info = (port: number): IdeInfo => ({ port, authToken: "tok", workspaceFolders: [], ideName: "test" });
+
+function fakePi() {
+  const handlers = new Map<string, Function[]>();
+  return {
+    on(event: string, h: Function) { if (!handlers.has(event)) handlers.set(event, []); handlers.get(event)!.push(h); },
+    async fire(event: string, obj: any, ctx: any): Promise<any[]> {
+      return Promise.all((handlers.get(event) ?? []).map((h) => h(obj, ctx)));
+    },
+  };
+}
+
+async function makeServer(onMsg: (m: any, ws: WebSocket) => void) {
+  const wss = new WebSocketServer({ host: "127.0.0.1", port: 0 });
+  await new Promise<void>((r) => wss.once("listening", () => r()));
+  const port = (wss.address() as AddressInfo).port;
+  const received: any[] = [];
+  wss.on("connection", (ws) => ws.on("message", (d) => { const m = JSON.parse(String(d)); received.push(m); onMsg(m, ws); }));
+  return { port, received, close: () => new Promise<void>((r) => wss.close(() => r())) };
+}
+
+async function connectedClient(port: number): Promise<BridgeClient> {
+  const c = new BridgeClient(info(port), { backoffMs: 20 });
+  c.connect();
+  await new Promise<void>((resolve, reject) => {
+    const t = setTimeout(() => reject(new Error("connect timeout")), 3000);
+    c.onStateChange((s) => { if (s === "connected") { clearTimeout(t); resolve(); } });
+  });
+  return c;
+}
+
+const reply = (ws: WebSocket, id: number, texts: string[]) =>
+  ws.send(JSON.stringify({ jsonrpc: "2.0", id, result: { content: texts.map((t) => ({ type: "text", text: t })), isError: false } }));
+
+// ---- applyEditsInMemory (pure) ----
+
+test("applyEditsInMemory applies multi-edit in order", () => {
+  const out = applyEditsInMemory("a b c", [{ oldText: "a", newText: "x" }, { oldText: "c", newText: "z" }]);
+  assert.equal(out, "x b z");
+});
+
+test("applyEditsInMemory returns null on duplicate oldText", () => {
+  assert.equal(applyEditsInMemory("a a", [{ oldText: "a", newText: "x" }]), null);
+});
+
+test("applyEditsInMemory returns null on absent oldText", () => {
+  assert.equal(applyEditsInMemory("abc", [{ oldText: "zzz", newText: "x" }]), null);
+});
+
+// ---- interception helpers ----
+
+function tempWorkspace() {
+  const dir = mkdtempSync(join(tmpdir(), "pi-ide-int-"));
+  return { dir, folders: [normalizePath(dir)], cleanup: () => rmSync(dir, { recursive: true, force: true }) };
+}
+
+const writeEvent = (path: string, content: string) => ({ toolName: "write", toolCallId: "t1", input: { path, content } });
+const editEvent = (path: string, edits: any[]) => ({ toolName: "edit", toolCallId: "t1", input: { path, edits } });
+
+test("write new file diffs against empty; single-writer invariant; extension never writes", async () => {
+  const ws = tempWorkspace();
+  const path = join(ws.dir, "new.kt");
+  let captured: any = null;
+  const srv = await makeServer((m, sock) => { if (m.method === "openDiff") { captured = m.params; reply(sock, m.id, ["FILE_SAVED", m.params.new_file_contents]); } });
+  const client = await connectedClient(srv.port);
+  const pi = fakePi();
+  try {
+    setupInterception(pi as any, client, new SettingsCache(), ws.folders);
+    const ev = writeEvent(path, "hello");
+    const res = await pi.fire("tool_call", ev, { signal: undefined });
+    assert.ok(captured, "openDiff sent");
+    assert.equal(captured.writeOnApply, false, "preview mode: pi stays single writer");
+    assert.equal(captured.new_file_contents, "hello");
+    assert.equal(captured.tab_name, "write: new.kt");
+    assert.equal(captured.old_file_path, normalizePath(path));
+    assert.equal(ev.input.content, "hello", "no hand-edit -> input untouched");
+    assert.equal(res.find((r) => r?.block), undefined, "no block");
+    assert.equal(existsSync(path), false, "extension must not write the file");
+  } finally {
+    client.close(); await srv.close(); ws.cleanup();
+  }
+});
+
+test("edit apply without hand-edit leaves input and disk untouched", async () => {
+  const ws = tempWorkspace();
+  const path = join(ws.dir, "a.kt");
+  writeFileSync(path, "foo bar");
+  const srv = await makeServer((m, sock) => { if (m.method === "openDiff") reply(sock, m.id, ["FILE_SAVED", m.params.new_file_contents]); });
+  const client = await connectedClient(srv.port);
+  const pi = fakePi();
+  try {
+    setupInterception(pi as any, client, new SettingsCache(), ws.folders);
+    const edits = [{ oldText: "foo", newText: "baz" }];
+    const ev = editEvent(path, edits);
+    const res = await pi.fire("tool_call", ev, { signal: undefined });
+    assert.deepEqual(ev.input.edits, edits, "input unchanged");
+    assert.equal(res.find((r) => r?.block), undefined);
+    assert.equal(readFileSync(path, "utf8"), "foo bar", "disk unchanged");
+  } finally {
+    client.close(); await srv.close(); ws.cleanup();
+  }
+});
+
+test("write apply WITH hand-edit replaces input.content", async () => {
+  const ws = tempWorkspace();
+  const path = join(ws.dir, "a.kt");
+  writeFileSync(path, "old");
+  const srv = await makeServer((m, sock) => { if (m.method === "openDiff") reply(sock, m.id, ["FILE_SAVED", "hand-edited"]); });
+  const client = await connectedClient(srv.port);
+  const pi = fakePi();
+  try {
+    setupInterception(pi as any, client, new SettingsCache(), ws.folders);
+    const ev = writeEvent(path, "proposed");
+    await pi.fire("tool_call", ev, { signal: undefined });
+    assert.equal(ev.input.content, "hand-edited");
+  } finally {
+    client.close(); await srv.close(); ws.cleanup();
+  }
+});
+
+test("edit apply WITH hand-edit becomes whole-file replace", async () => {
+  const ws = tempWorkspace();
+  const path = join(ws.dir, "a.kt");
+  writeFileSync(path, "original content");
+  const srv = await makeServer((m, sock) => { if (m.method === "openDiff") reply(sock, m.id, ["FILE_SAVED", "hand-edited whole"]); });
+  const client = await connectedClient(srv.port);
+  const pi = fakePi();
+  try {
+    setupInterception(pi as any, client, new SettingsCache(), ws.folders);
+    const ev = editEvent(path, [{ oldText: "original", newText: "changed" }]);
+    await pi.fire("tool_call", ev, { signal: undefined });
+    assert.deepEqual(ev.input.edits, [{ oldText: "original content", newText: "hand-edited whole" }]);
+  } finally {
+    client.close(); await srv.close(); ws.cleanup();
+  }
+});
+
+test("reject blocks with exact reason", async () => {
+  const ws = tempWorkspace();
+  const path = join(ws.dir, "a.kt");
+  writeFileSync(path, "x");
+  const srv = await makeServer((m, sock) => { if (m.method === "openDiff") reply(sock, m.id, ["DIFF_REJECTED"]); });
+  const client = await connectedClient(srv.port);
+  const pi = fakePi();
+  try {
+    setupInterception(pi as any, client, new SettingsCache(), ws.folders);
+    const res = await pi.fire("tool_call", writeEvent(path, "y"), { signal: undefined });
+    const block = res.find((r) => r?.block);
+    assert.ok(block);
+    assert.equal(block.reason, "User rejected this change in the IDE diff viewer");
+  } finally {
+    client.close(); await srv.close(); ws.cleanup();
+  }
+});
+
+test("outside-workspace path sends no openDiff", async () => {
+  const ws = tempWorkspace();
+  const outside = join(tmpdir(), "pi-ide-outside.kt");
+  const srv = await makeServer(() => {});
+  const client = await connectedClient(srv.port);
+  const pi = fakePi();
+  try {
+    setupInterception(pi as any, client, new SettingsCache(), ws.folders);
+    const res = await pi.fire("tool_call", writeEvent(outside, "y"), { signal: undefined });
+    await new Promise((r) => setTimeout(r, 50));
+    assert.equal(srv.received.some((m) => m.method === "openDiff"), false);
+    assert.equal(res.find((r) => r?.block), undefined);
+  } finally {
+    client.close(); await srv.close(); ws.cleanup();
+  }
+});
+
+test("stale oldText sends no openDiff (pass through)", async () => {
+  const ws = tempWorkspace();
+  const path = join(ws.dir, "a.kt");
+  writeFileSync(path, "actual content");
+  const srv = await makeServer(() => {});
+  const client = await connectedClient(srv.port);
+  const pi = fakePi();
+  try {
+    setupInterception(pi as any, client, new SettingsCache(), ws.folders);
+    const res = await pi.fire("tool_call", editEvent(path, [{ oldText: "not present", newText: "x" }]), { signal: undefined });
+    await new Promise((r) => setTimeout(r, 50));
+    assert.equal(srv.received.some((m) => m.method === "openDiff"), false);
+    assert.equal(res.find((r) => r?.block), undefined);
+  } finally {
+    client.close(); await srv.close(); ws.cleanup();
+  }
+});
+
+test("server dies mid-request does not block", async () => {
+  const ws = tempWorkspace();
+  const path = join(ws.dir, "a.kt");
+  writeFileSync(path, "x");
+  const srv = await makeServer((m, sock) => { if (m.method === "openDiff") sock.close(); });
+  const client = await connectedClient(srv.port);
+  const pi = fakePi();
+  try {
+    setupInterception(pi as any, client, new SettingsCache(), ws.folders);
+    const res = await pi.fire("tool_call", writeEvent(path, "y"), { signal: undefined });
+    assert.equal(res.find((r) => r?.block), undefined, "bridge failure must pass through");
+  } finally {
+    client.close(); await srv.close(); ws.cleanup();
+  }
+});
+
+test("abort via ctx.signal sends diff_cancel and passes through", async () => {
+  const ws = tempWorkspace();
+  const path = join(ws.dir, "a.kt");
+  writeFileSync(path, "x");
+  const srv = await makeServer(() => { /* never answer openDiff */ });
+  const client = await connectedClient(srv.port);
+  const pi = fakePi();
+  try {
+    setupInterception(pi as any, client, new SettingsCache(), ws.folders);
+    const ac = new AbortController();
+    const pending = pi.fire("tool_call", writeEvent(path, "y"), { signal: ac.signal });
+    await new Promise((r) => setTimeout(r, 60));
+    ac.abort();
+    const res = await pending;
+    await new Promise((r) => setTimeout(r, 50));
+    assert.ok(srv.received.some((m) => m.method === "diff_cancel"), "diff_cancel sent");
+    assert.equal(res.find((r) => r?.block), undefined, "abort passes through");
+  } finally {
+    client.close(); await srv.close(); ws.cleanup();
+  }
+});
+
+test("CRLF file: multi-line LF oldText still engages review", async () => {
+  const ws = tempWorkspace();
+  const path = join(ws.dir, "crlf.kt");
+  writeFileSync(path, "foo\r\nbar\r\n");
+  let captured: any = null;
+  const srv = await makeServer((m, sock) => { if (m.method === "openDiff") { captured = m.params; reply(sock, m.id, ["FILE_SAVED", m.params.new_file_contents]); } });
+  const client = await connectedClient(srv.port);
+  const pi = fakePi();
+  try {
+    setupInterception(pi as any, client, new SettingsCache(), ws.folders);
+    const ev = editEvent(path, [{ oldText: "foo\nbar", newText: "baz\nqux" }]);
+    await pi.fire("tool_call", ev, { signal: undefined });
+    assert.ok(captured, "review must engage on a CRLF file");
+    assert.equal(captured.new_file_contents, "baz\nqux\n");
+    assert.equal(captured.writeOnApply, false);
+  } finally {
+    client.close(); await srv.close(); ws.cleanup();
+  }
+});
+
+test("BOM file: edit engages and hand-edit whole-file replace strips BOM", async () => {
+  const ws = tempWorkspace();
+  const path = join(ws.dir, "bom.kt");
+  writeFileSync(path, "\uFEFForiginal");
+  const srv = await makeServer((m, sock) => { if (m.method === "openDiff") reply(sock, m.id, ["FILE_SAVED", "hand-edited"]); });
+  const client = await connectedClient(srv.port);
+  const pi = fakePi();
+  try {
+    setupInterception(pi as any, client, new SettingsCache(), ws.folders);
+    const ev = editEvent(path, [{ oldText: "original", newText: "changed" }]);
+    await pi.fire("tool_call", ev, { signal: undefined });
+    assert.deepEqual(ev.input.edits, [{ oldText: "original", newText: "hand-edited" }]);
+  } finally {
+    client.close(); await srv.close(); ws.cleanup();
+  }
+});
+
+test("mode tool-only sends no openDiff", async () => {
+  const ws = tempWorkspace();
+  const path = join(ws.dir, "a.kt");
+  writeFileSync(path, "x");
+  const srv = await makeServer(() => {});
+  const client = await connectedClient(srv.port);
+  const pi = fakePi();
+  const settings = new SettingsCache();
+  settings.current.diffReviewMode = "tool-only";
+  try {
+    setupInterception(pi as any, client, settings, ws.folders);
+    await pi.fire("tool_call", writeEvent(path, "y"), { signal: undefined });
+    await new Promise((r) => setTimeout(r, 50));
+    assert.equal(srv.received.some((m) => m.method === "openDiff"), false);
+  } finally {
+    client.close(); await srv.close(); ws.cleanup();
+  }
+});
