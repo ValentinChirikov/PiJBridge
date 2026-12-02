@@ -8,6 +8,21 @@ import { registerBridgeTools } from "./tools.ts";
 import { setupContext } from "./context.ts";
 import { setupInterception } from "./intercept.ts";
 
+/** Footer status: the IDE product name itself (dynamic, from the bridge lockfile),
+ *  tinted with the active pi theme's accent token when available; only the
+ *  disconnected state keeps a prefix. */
+export function ideStatusText(state: string, ideName: string, fg?: (token: string, text: string) => string): string {
+  if (state !== "connected") return "IDE: disconnected";
+  return fg ? fg("accent", ideName) : ideName;
+}
+
+/** The live theme instance pi shares across module loaders via globalThis (the exported
+ *  `theme` proxy reads the same symbol). Semi-internal contract: fall back to plain text. */
+function liveThemeFg(): ((token: string, text: string) => string) | undefined {
+  const t = (globalThis as any)[Symbol.for("@earendil-works/pi-coding-agent:theme")];
+  return t && typeof t.fg === "function" ? (token, text) => t.fg(token, text) : undefined;
+}
+
 /**
  * PiJBridge extension. Inert unless PI_IDE_PORT is in the environment (i.e. pi was
  * launched inside the IDE's terminal). The factory only registers tools/commands/handlers;
@@ -27,7 +42,7 @@ export default function (pi: ExtensionAPI) {
   let ui: any = null;
   const updateStatus = (state: string) => {
     if (ui && typeof ui.setStatus === "function") {
-      ui.setStatus("ide", state === "connected" ? `IDE: ${info.ideName}` : "IDE: disconnected");
+      ui.setStatus("ide", ideStatusText(state, info.ideName, liveThemeFg()));
     }
   };
   client.onStateChange((s) => {

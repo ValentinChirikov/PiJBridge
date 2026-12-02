@@ -1,4 +1,4 @@
-# pi-ide — Pi extension for the PiJBridge
+# pijbridge — Pi extension for PiJBridge
 
 Gives [pi](https://github.com/earendil-works/pi) a first-class IDE experience when it runs
 inside a JetBrains terminal with the **PiJBridge** plugin installed: IDE diff review of
@@ -13,7 +13,7 @@ pi imports are host-mapped.
 Copy this directory to the global extensions folder:
 
 ```bash
-cp -r pi-extension ~/.pi/agent/extensions/pi-ide
+cp -r pi-extension ~/.pi/agent/extensions/pijbridge
 ```
 
 …or load it directly for a quick test:

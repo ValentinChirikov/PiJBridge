@@ -79,7 +79,7 @@ class BridgeSettingsConfigurable : SearchableConfigurable {
             row { checkBox("Bind bridge server to all interfaces (0.0.0.0)").bindSelected(state::bindAllInterfaces) }
             row { checkBox("Hide toolbar button").bindSelected(state::hideToolbarButton) }
             row { checkBox("Auto-install/update the pi extension").bindSelected(state::autoInstallExtension)
-                .comment("On project startup, check the bundled pi-ide extension and ask before installing/updating.") }
+                .comment("On project startup, check the bundled PiJBridge extension and ask before installing/updating.") }
             row("pi extension:") {
                 extensionLabel = label("").component
                 button("Update pi extension") { updateExtension() }
@@ -140,6 +140,7 @@ class BridgeSettingsConfigurable : SearchableConfigurable {
         val lbl = extensionLabel ?: return
         val bundled = ExtensionInstaller.fromClasspath()
         if (bundled == null) { lbl.text = "bundle unavailable"; lbl.foreground = JBColor.RED; return }
+        ExtensionInstaller.migrateLegacyInstall(File(System.getProperty("user.home")), System.getenv())
         val target = ExtensionInstaller.targetDir(File(System.getProperty("user.home")), System.getenv())
         val st = ExtensionInstaller.status(target, bundled)
         val green = JBColor(Color(0x2E7D32), Color(0x59A869))
@@ -171,10 +172,11 @@ class BridgeSettingsConfigurable : SearchableConfigurable {
 
     private fun updateExtension() {
         val bundled = ExtensionInstaller.fromClasspath() ?: return
+        ExtensionInstaller.migrateLegacyInstall(File(System.getProperty("user.home")), System.getenv())
         val target = ExtensionInstaller.targetDir(File(System.getProperty("user.home")), System.getenv())
         val st = ExtensionInstaller.status(target, bundled)
         if (st.upToDate) {
-            Messages.showInfoMessage("pi-ide extension is up to date (${st.bundledVersion}).", "PiJBridge")
+            Messages.showInfoMessage("PiJBridge extension is up to date (${st.bundledVersion}).", "PiJBridge")
             return
         }
         if (st.hasLocalEdits) {
@@ -188,7 +190,7 @@ class BridgeSettingsConfigurable : SearchableConfigurable {
             ExtensionInstaller.installOrUpdate(target, bundled)
         }
         refreshExtensionRow()
-        Messages.showInfoMessage("pi-ide extension updated to ${st.bundledVersion}. Run /reload in pi to apply.", "PiJBridge")
+        Messages.showInfoMessage("PiJBridge extension updated to ${st.bundledVersion}. Run /reload in pi to apply.", "PiJBridge")
     }
 
     override fun isModified(): Boolean = panel?.isModified() ?: false

@@ -4,13 +4,24 @@
     <vendor url="https://github.com/ValentinChirikov/PiJBridge" email="valc@etsys.dev">Valiantsin Chyrykau</vendor>
 
     <description><![CDATA[
-    Bridges the pi coding agent to this IDE: launch pi in the terminal, review every
-    pi edit in the IDE diff viewer, share live selection and diagnostics, and click
-    file paths in terminal output. Requires the companion pi-ide extension.
-    <p>The author of PiJBridge is in no way affiliated with, related to, or endorsed by
+    <p><b>PiJBridge</b> gives the <b>pi</b> coding agent a first-class JetBrains IDE experience.</p>
+    <ul>
+      <li>Launch pi in the IDE terminal (Ctrl+Esc or the toolbar button).</li>
+      <li>Review every pi edit/write in the IDE diff viewer &mdash; Apply lets pi write the
+          approved content, Reject blocks the change.</li>
+      <li>Share live editor selection and diagnostics with pi; insert <code>@file#Lx-y</code>
+          references with a shortcut.</li>
+      <li>Click file paths in terminal output to open the editor at position
+          (classic terminal engine).</li>
+      <li>Defer diff review to pi-permission-system auto-approve, with a one-click
+          install proposal in Settings &rsaquo; Tools &rsaquo; PiJBridge.</li>
+    </ul>
+    <p>Ships with a companion pi extension, auto-installed on first project open.</p>
+    <p><a href="https://github.com/ValentinChirikov/PiJBridge">More about PiJBridge</a></p>
+    <p><i>The author of PiJBridge is in no way affiliated with, related to, or endorsed by
     the authors of third-party packages suggested by this plugin (including
     @gotgenes/pi-permission-system). Suggestions are for convenience only; review any
-    package before installing.</p>
+    package before installing.</i></p>
     ]]></description>
 
     <depends>com.intellij.modules.platform</depends>

@@ -11,7 +11,7 @@ insert `@file#Lx-y` references with a shortcut, and click file paths in terminal
 | Path | What it is |
 |------|------------|
 | `ide-plugin/` | Kotlin IntelliJ plugin (`dev.pi.idebridge`). Runs a per-project Ktor WS server, tool handlers, diff viewer, terminal env injection, settings panel. |
-| `pi-extension/` | TypeScript pi extension (`pi-ide`). Zero runtime deps. Registers 8 tools, intercepts edit/write into IDE diff review, injects selection context. |
+| `pi-extension/` | TypeScript pi extension (`pijbridge`). Zero runtime deps. Registers 8 tools, intercepts edit/write into IDE diff review, injects selection context. |
 | `docs/superpowers/` | Design spec, implementation plan, terminal-spike notes. |
 | `scripts/` | Node smoke/watch tooling for the bridge. |
 
@@ -22,7 +22,7 @@ IntelliJ IDE ── Ktor WS server  ws://127.0.0.1:<port>/pi-ide?token=<authToke
    │  JSON-RPC 2.0: requests in, notifications out
    ▲
    │  WebSocket (Node 22 built-in)
-pi process ── pi-ide extension
+pi process ── pijbridge extension
    Discovery: PI_IDE_PORT env only → ~/.pi/ide/<port>.lock (no scanning)
 ```
 
@@ -50,7 +50,7 @@ Platform 242+ (built against IC 2024.2.5; runs on 2025.3).
 ### pi extension
 
 ```bash
-cp -r pi-extension ~/.pi/agent/extensions/pi-ide
+cp -r pi-extension ~/.pi/agent/extensions/pijbridge
 # or: pi -e /path/to/pi-extension/src/index.ts
 ```
 

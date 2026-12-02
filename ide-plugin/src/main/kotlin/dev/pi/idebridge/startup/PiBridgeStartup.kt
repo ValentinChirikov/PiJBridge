@@ -27,29 +27,30 @@ class PiBridgeStartup : ProjectActivity {
         try {
             val bundled = withContext(Dispatchers.IO) { ExtensionInstaller.fromClasspath() } ?: return
             val home = File(System.getProperty("user.home"))
+            withContext(Dispatchers.IO) { ExtensionInstaller.migrateLegacyInstall(home, System.getenv()) }
             val target = ExtensionInstaller.targetDir(home, System.getenv())
             val st = withContext(Dispatchers.IO) { ExtensionInstaller.status(target, bundled) }
             if (st.upToDate) return
             if (st.hasLocalEdits) {
-                notify(project, "pi-ide extension has local edits",
+                notify(project, "PiJBridge extension has local edits",
                     "Bundled update skipped to preserve your changes in ${target.path}. Update from Settings › Tools › PiJBridge.")
                 return
             }
             val msg = if (!st.installed)
-                "Install the pi-ide extension (${st.bundledVersion}) into pi's extensions dir?\n${target.path}"
+                "Install the PiJBridge extension (${st.bundledVersion}) into pi's extensions dir?\n${target.path}"
             else
-                "Update the pi-ide extension ${st.installedVersion} → ${st.bundledVersion}?\n${target.path}"
+                "Update the PiJBridge extension ${st.installedVersion} → ${st.bundledVersion}?\n${target.path}"
             val yes = withContext(Dispatchers.EDT) {
                 Messages.showYesNoDialog(project, msg, "PiJBridge", Messages.getQuestionIcon()) == Messages.YES
             }
             if (!yes) return
             when (withContext(Dispatchers.IO) { ExtensionInstaller.installOrUpdate(target, bundled) }) {
-                InstallOutcome.INSTALLED -> notify(project, "pi-ide extension installed", "Start pi in the IDE terminal (or run /reload).")
-                InstallOutcome.UPDATED -> notify(project, "pi-ide extension updated", "Run /reload in pi (or restart it) to apply.")
+                InstallOutcome.INSTALLED -> notify(project, "PiJBridge extension installed", "Start pi in the IDE terminal (or run /reload).")
+                InstallOutcome.UPDATED -> notify(project, "PiJBridge extension updated", "Run /reload in pi (or restart it) to apply.")
                 else -> {}
             }
         } catch (e: Exception) {
-            logger<PiBridgeStartup>().warn("pi-ide extension auto-install failed", e)
+            logger<PiBridgeStartup>().warn("PiJBridge extension auto-install failed", e)
         }
     }
 

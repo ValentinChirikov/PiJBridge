@@ -11,10 +11,10 @@ class ExtensionInstallerTest {
 
     @TempDir lateinit var tmp: File
 
-    private fun bundle(indexContent: String, pkg: String = "{\"name\":\"pi-ide\",\"version\":\"0.1.0\"}"): BundledExtension =
+    private fun bundle(indexContent: String, pkg: String = "{\"name\":\"pijbridge\",\"version\":\"0.1.0\"}"): BundledExtension =
         BundledExtension(mapOf("src/index.ts" to indexContent.toByteArray(), "package.json" to pkg.toByteArray()))
 
-    private fun target() = File(tmp, "extensions/pi-ide")
+    private fun target() = File(tmp, "extensions/pijbridge")
 
     @Test
     fun `fresh install writes files and stamp`() {
@@ -52,13 +52,13 @@ class ExtensionInstallerTest {
 
     @Test
     fun `targetDir defaults under home pi agent`() {
-        assertEquals(File(tmp, ".pi/agent/extensions/pi-ide"), ExtensionInstaller.targetDir(tmp, emptyMap()))
+        assertEquals(File(tmp, ".pi/agent/extensions/pijbridge"), ExtensionInstaller.targetDir(tmp, emptyMap()))
     }
 
     @Test
     fun `targetDir honors PI_CODING_AGENT_DIR`() {
         val custom = File(tmp, "custom-agent")
-        assertEquals(File(custom, "extensions/pi-ide"), ExtensionInstaller.targetDir(tmp, mapOf("PI_CODING_AGENT_DIR" to custom.absolutePath)))
+        assertEquals(File(custom, "extensions/pijbridge"), ExtensionInstaller.targetDir(tmp, mapOf("PI_CODING_AGENT_DIR" to custom.absolutePath)))
     }
 
     @Test
@@ -117,5 +117,32 @@ class ExtensionInstallerTest {
         File(t, "src/index.ts").writeText("edited")
         assertEquals(InstallOutcome.UPDATED, ExtensionInstaller.installOrUpdate(t, bundle("v2"), force = true))
         assertEquals("v2", File(t, "src/index.ts").readText())
+    }
+
+    @Test
+    fun `legacy install dir migrates once, preserving contents`() {
+        val legacy = File(tmp, ".pi/agent/extensions/pi-ide")
+        legacy.mkdirs()
+        File(legacy, "src/index.ts").apply { parentFile.mkdirs(); writeText("local edit") }
+        assertEquals(true, ExtensionInstaller.migrateLegacyInstall(tmp, emptyMap()))
+        val current = File(tmp, ".pi/agent/extensions/pijbridge")
+        assertEquals("local edit", File(current, "src/index.ts").readText())
+        assertEquals(false, legacy.exists())
+        assertEquals(false, ExtensionInstaller.migrateLegacyInstall(tmp, emptyMap()))
+    }
+
+    @Test
+    fun `migration never overwrites an existing new dir`() {
+        val legacy = File(tmp, ".pi/agent/extensions/pi-ide")
+        legacy.mkdirs()
+        val current = File(tmp, ".pi/agent/extensions/pijbridge")
+        current.mkdirs()
+        assertEquals(false, ExtensionInstaller.migrateLegacyInstall(tmp, emptyMap()))
+        assertEquals(true, legacy.isDirectory)
+    }
+
+    @Test
+    fun `no legacy dir means no migration`() {
+        assertEquals(false, ExtensionInstaller.migrateLegacyInstall(tmp, emptyMap()))
     }
 }

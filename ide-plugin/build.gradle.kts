@@ -9,7 +9,7 @@ plugins {
 }
 
 group = "dev.pi.idebridge"
-version = "0.2.0"
+version = "0.2.2"
 
 kotlin {
     jvmToolchain(21)
@@ -58,18 +58,10 @@ intellijPlatform {
         // Keep in sync with the latest section of ../CHANGELOG.md (bundled below).
         changeNotes.set(
             """
-            <b>0.2.0</b>
+            <b>0.2.2</b>
             <ul>
-              <li>Toggle: skip IDE diff when pi-permission-system auto-approve is detected
-                  (runtime decisions, --auto-approve flag, or an auto-approve build version).</li>
-              <li>Permission system row: installed-version status and one-click
-                  pi install npm:@gotgenes/pi-permission-system in a terminal tab.</li>
-              <li>Settings panel: Reworked-terminal flicker warning with workarounds; grouped layout.</li>
-              <li>Bundled changelog, viewable from the settings panel.</li>
-              <li>Non-affiliation disclaimer for suggested third-party packages.</li>
-              <li>Fix: judge-chain auto-approve (authorizer_allowed) now skips the IDE diff;
-                  prompt_unanswered cancels the defer.</li>
-              <li>Fix: toolbar icons match the platform New UI palette and stroke weight.</li>
+              <li>IDE footer status tinted with the active pi theme's accent color
+                  (plain-text fallback); neighbors unaffected.</li>
             </ul>
             Full history: CHANGELOG.md (View changelog in Settings &rsaquo; Tools &rsaquo; PiJBridge).
             """.trimIndent()

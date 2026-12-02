@@ -28,11 +28,21 @@ object ExtensionInstaller {
     private const val STAMP = ".pi-ide-bundle-version"
     private const val RESOURCE_ROOT = "/bundled-extension"
 
-    /** `(PI_CODING_AGENT_DIR ?: ~/.pi/agent)/extensions/pi-ide`. */
-    fun targetDir(home: File, env: Map<String, String>): File {
-        val agent = env["PI_CODING_AGENT_DIR"]?.takeIf { it.isNotBlank() }?.let { File(it) }
+    /** `(PI_CODING_AGENT_DIR ?: ~/.pi/agent)/extensions/pijbridge`. */
+    fun targetDir(home: File, env: Map<String, String>): File =
+        File(agentDir(home, env), "extensions/pijbridge")
+
+    private fun agentDir(home: File, env: Map<String, String>): File =
+        env["PI_CODING_AGENT_DIR"]?.takeIf { it.isNotBlank() }?.let { File(it) }
             ?: File(home, ".pi/agent")
-        return File(agent, "extensions/pi-ide")
+
+    /** One-time rename of the pre-rename install dir (extensions/pi-ide) so upgrades keep
+     *  local edits and the hash stamp. No-op when the new dir exists or legacy is absent. */
+    fun migrateLegacyInstall(home: File, env: Map<String, String>): Boolean {
+        val legacy = File(agentDir(home, env), "extensions/pi-ide")
+        val current = File(agentDir(home, env), "extensions/pijbridge")
+        if (!legacy.isDirectory || current.exists()) return false
+        return legacy.renameTo(current)
     }
 
     /** SHA-256 over sorted (relPath \0 content \0); stable regardless of map iteration order. */

@@ -10,6 +10,6 @@ class ChangelogTest {
     fun `bundled changelog loads and contains the current release section`() {
         val text = Changelog.load()
         assertNotNull(text, "CHANGELOG.md must be bundled into plugin resources")
-        assertTrue(text!!.contains("## [0.2.0]"), "changelog must document the current version")
+        assertTrue(text!!.contains("## [0.2.2]"), "changelog must document the current version")
     }
 }
