@@ -217,3 +217,130 @@ class ExtensionInstallerTest {
         assertEquals("legacy manual", File(t, "index.ts").readText())
     }
 }
+
+// ---- tofix #5, #6, #15: manifest verification, file-set changes, atomic writes ----
+
+class ExtensionInstallerManifestTest {
+
+    @TempDir lateinit var tmp: File
+
+    private fun bundle(files: Map<String, String>): BundledExtension =
+        BundledExtension(files.mapValues { it.value.toByteArray() })
+
+    private fun target() = File(tmp, "extensions/pijbridge")
+
+    private val v1 = bundle(mapOf("src/index.ts" to "v1", "package.json" to "{\"version\":\"0.1.0\"}"))
+
+    @Test
+    fun `bundle addition updates an untouched install cleanly`() {
+        val t = target()
+        ExtensionInstaller.installOrUpdate(t, v1)
+        val v2 = bundle(mapOf("src/index.ts" to "v1", "package.json" to "{\"version\":\"0.1.0\"}", "src/new.ts" to "new"))
+        assertEquals(InstallOutcome.UPDATED, ExtensionInstaller.installOrUpdate(t, v2))
+        assertEquals("new", File(t, "src/new.ts").readText())
+    }
+
+    @Test
+    fun `bundle removal deletes the stale file on update`() {
+        val t = target()
+        ExtensionInstaller.installOrUpdate(t, v1)
+        val v2 = bundle(mapOf("package.json" to "{\"version\":\"0.2.0\"}"))
+        assertEquals(InstallOutcome.UPDATED, ExtensionInstaller.installOrUpdate(t, v2))
+        assertEquals(false, File(t, "src/index.ts").exists())
+    }
+
+    @Test
+    fun `bundle rename updates an untouched install cleanly`() {
+        val t = target()
+        ExtensionInstaller.installOrUpdate(t, v1)
+        val v2 = bundle(mapOf("src/renamed.ts" to "v1", "package.json" to "{\"version\":\"0.1.0\"}"))
+        assertEquals(InstallOutcome.UPDATED, ExtensionInstaller.installOrUpdate(t, v2))
+        assertEquals("v1", File(t, "src/renamed.ts").readText())
+        assertEquals(false, File(t, "src/index.ts").exists())
+    }
+
+    @Test
+    fun `truncated installed file with current stamp is not up to date`() {
+        val t = target()
+        ExtensionInstaller.installOrUpdate(t, v1)
+        File(t, "src/index.ts").writeText("") // truncated
+        val st = ExtensionInstaller.status(t, v1)
+        assertEquals(false, st.upToDate)
+        assertEquals(true, st.hasLocalEdits)
+    }
+
+    @Test
+    fun `deleted installed file with current stamp is incomplete, not up to date`() {
+        val t = target()
+        ExtensionInstaller.installOrUpdate(t, v1)
+        File(t, "src/index.ts").delete()
+        val st = ExtensionInstaller.status(t, v1)
+        assertEquals(false, st.upToDate)
+        assertEquals(true, st.incomplete)
+        assertEquals(false, st.hasLocalEdits)
+    }
+
+    @Test
+    fun `incomplete install repairs on update without force`() {
+        val t = target()
+        ExtensionInstaller.installOrUpdate(t, v1)
+        File(t, "src/index.ts").delete()
+        assertEquals(InstallOutcome.UPDATED, ExtensionInstaller.installOrUpdate(t, v1))
+        assertEquals("v1", File(t, "src/index.ts").readText())
+    }
+
+    @Test
+    fun `edited file blocks update even when another file is missing`() {
+        val t = target()
+        ExtensionInstaller.installOrUpdate(t, v1)
+        File(t, "package.json").writeText("my edit")
+        File(t, "src/index.ts").delete()
+        assertEquals(InstallOutcome.SKIPPED_LOCAL_EDITS, ExtensionInstaller.installOrUpdate(t, bundle(mapOf("src/index.ts" to "v2", "package.json" to "x"))))
+        assertEquals("my edit", File(t, "package.json").readText())
+    }
+
+    @Test
+    fun `legacy stamp-only install with changed bundle is conservatively skipped`() {
+        val t = target()
+        ExtensionInstaller.installOrUpdate(t, v1)
+        File(t, ".pi-ide-bundle-manifest").delete() // simulate pre-manifest install
+        // Changed file set: without a manifest the old set is unknown -> conservative skip.
+        assertEquals(InstallOutcome.SKIPPED_LOCAL_EDITS, ExtensionInstaller.installOrUpdate(t, bundle(mapOf("src/index.ts" to "v2", "package.json" to "x", "src/extra.ts" to "e"))))
+    }
+
+    @Test
+    fun `failed write rolls back to the previous install`() {
+        val t = target()
+        ExtensionInstaller.installOrUpdate(t, v1)
+        val stampFile = File(t, ".pi-ide-bundle-version")
+        val oldStamp = stampFile.readText()
+        stampFile.setReadOnly() // stamp is written last -> failure after data files were written
+        try {
+            org.junit.jupiter.api.Assertions.assertThrows(Exception::class.java) {
+                ExtensionInstaller.installOrUpdate(t, bundle(mapOf("src/index.ts" to "v2", "package.json" to "{\"version\":\"0.2.0\"}")), force = true)
+            }
+        } finally {
+            stampFile.setWritable(true)
+        }
+        assertEquals("v1", File(t, "src/index.ts").readText(), "data files restored")
+        assertEquals(oldStamp, stampFile.readText().trim(), "stamp restored")
+    }
+
+    @Test
+    fun `concurrent installs serialize to a consistent state`() {
+        val t = target()
+        ExtensionInstaller.installOrUpdate(t, v1)
+        val a = bundle(mapOf("src/index.ts" to "AAA", "package.json" to "{\"version\":\"A\"}"))
+        val b = bundle(mapOf("src/index.ts" to "BBB", "package.json" to "{\"version\":\"B\"}"))
+        val threads = listOf(Thread { ExtensionInstaller.installOrUpdate(t, a, force = true) }, Thread { ExtensionInstaller.installOrUpdate(t, b, force = true) })
+        threads.forEach { it.start() }
+        threads.forEach { it.join(10_000) }
+        val idx = File(t, "src/index.ts").readText()
+        val pkg = File(t, "package.json").readText()
+        val consistent = (idx == "AAA" && pkg.contains("\"A\"")) || (idx == "BBB" && pkg.contains("\"B\""))
+        assertTrue(consistent, "mixed state: index=$idx pkg=$pkg")
+        val stamp = File(t, ".pi-ide-bundle-version").readText().trim()
+        val expected = ExtensionInstaller.contentHash(if (idx == "AAA") a.files else b.files)
+        assertEquals(expected, stamp)
+    }
+}

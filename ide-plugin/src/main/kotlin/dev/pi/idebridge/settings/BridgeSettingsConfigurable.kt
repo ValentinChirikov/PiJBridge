@@ -150,6 +150,7 @@ class BridgeSettingsConfigurable : SearchableConfigurable {
             !st.installed -> "not installed (plugin bundles ${st.bundledVersion})"
             st.unmanaged -> "unmanaged installation (plugin bundles ${st.bundledVersion})"
             st.upToDate -> "${st.installedVersion} — up to date"
+            st.incomplete -> "${st.installedVersion} — incomplete installation, update available"
             st.hasLocalEdits -> "${st.installedVersion} — local edits, update available"
             else -> "${st.installedVersion} — update available (${st.bundledVersion})"
         }

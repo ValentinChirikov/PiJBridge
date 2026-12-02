@@ -20,6 +20,8 @@ data class ExtensionStatus(
     val hasLocalEdits: Boolean,
     /** Populated directory without a version stamp: manually copied / legacy unmanaged install. */
     val unmanaged: Boolean = false,
+    /** Manifest-listed files missing from disk (corrupt/partial install). */
+    val incomplete: Boolean = false,
 ) {
     val needsUpdate: Boolean get() = !upToDate
 }
@@ -31,7 +33,12 @@ data class ExtensionStatus(
 object ExtensionInstaller {
 
     private const val STAMP = ".pi-ide-bundle-version"
+    private const val MANIFEST = ".pi-ide-bundle-manifest"
+    private const val LOCK = ".install.lock"
     private const val RESOURCE_ROOT = "/bundled-extension"
+
+    // FileChannel.lock is per-JVM: overlapping locks in one JVM throw. Serialize in-process too.
+    private val jvmLock = Any()
 
     /** `(PI_CODING_AGENT_DIR ?: ~/.pi/agent)/extensions/pijbridge`. */
     fun targetDir(home: File, env: Map<String, String>): File =
@@ -74,14 +81,60 @@ object ExtensionInstaller {
             write(target, bundled, bundledHash)
             return InstallOutcome.INSTALLED
         }
-        if (stamp == bundledHash) return InstallOutcome.UP_TO_DATE
+        val manifest = readManifest(target)
+        if (manifest != null) {
+            val v = verifyAgainstManifest(target, manifest)
+            if (v.edited && !force) return InstallOutcome.SKIPPED_LOCAL_EDITS
+            if (stamp == bundledHash && !v.edited && !v.missing) return InstallOutcome.UP_TO_DATE
+            write(target, bundled, bundledHash)
+            return InstallOutcome.UPDATED
+        }
+        // Legacy stamp-only install (no manifest): verify over the bundle's key set.
         val installed = bundled.files.keys.associateWith { rel ->
             val f = File(target, rel)
             if (f.exists()) f.readBytes() else ByteArray(0)
         }
-        if (contentHash(installed) != stamp && !force) return InstallOutcome.SKIPPED_LOCAL_EDITS
+        val untouched = contentHash(installed) == stamp
+        if (stamp == bundledHash && untouched) return InstallOutcome.UP_TO_DATE
+        // Without a manifest the old file set is unknown; be conservative (tofix #5).
+        if (!untouched && !force) return InstallOutcome.SKIPPED_LOCAL_EDITS
         write(target, bundled, bundledHash)
         return InstallOutcome.UPDATED
+    }
+
+    private class Verification(val edited: Boolean, val missing: Boolean)
+
+    private fun verifyAgainstManifest(target: File, manifest: Map<String, String>): Verification {
+        var edited = false
+        var missing = false
+        for ((rel, hash) in manifest) {
+            val f = File(target, rel)
+            if (!f.exists()) { missing = true; continue }
+            if (sha256(f.readBytes()) != hash) edited = true
+        }
+        return Verification(edited, missing)
+    }
+
+    private fun sha256(bytes: ByteArray): String =
+        MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+
+    /** relPath -> sha256 of the installed content; null when absent/unparseable (pre-manifest install). */
+    private fun readManifest(target: File): Map<String, String>? {
+        val f = File(target, MANIFEST)
+        if (!f.exists()) return null
+        val map = HashMap<String, String>()
+        for (line in f.readLines()) {
+            if (line.isBlank()) continue
+            val parts = line.split("  ", limit = 2)
+            if (parts.size != 2 || parts[0].length != 64) return null
+            map[parts[1]] = parts[0]
+        }
+        return map.ifEmpty { null }
+    }
+
+    private fun writeManifest(target: File, files: Map<String, ByteArray>) {
+        val text = files.keys.sorted().joinToString("\n") { rel -> "${sha256(files[rel] ?: ByteArray(0))}  $rel" }
+        File(target, MANIFEST).writeText(text + "\n")
     }
 
     private fun isPopulated(target: File): Boolean =
@@ -97,13 +150,57 @@ object ExtensionInstaller {
         }
     }
 
+    /** Locked, rollback-safe write: snapshot -> new files -> delete removed -> manifest -> stamp last. */
     private fun write(target: File, bundled: BundledExtension, hash: String) {
-        for ((rel, bytes) in bundled.files) {
-            val f = File(target, rel)
-            f.parentFile?.mkdirs()
-            f.writeBytes(bytes)
+        synchronized(jvmLock) {
+            target.mkdirs()
+            java.io.RandomAccessFile(File(target, LOCK), "rw").use { raf ->
+                raf.channel.lock().use { _ ->
+                    val oldManifest = readManifest(target)
+                    val hadFiles = target.listFiles()?.any { it.isFile && it.name != LOCK } == true
+                    val snapshot = File(target.parentFile, "${target.name}.rollback-${System.nanoTime()}")
+                    if (hadFiles) {
+                        target.walkTopDown().filter { it.isFile && it.name != LOCK }.forEach { src ->
+                            val dst = File(snapshot, src.relativeTo(target).path)
+                            dst.parentFile?.mkdirs()
+                            src.copyTo(dst, overwrite = true)
+                        }
+                    }
+                    try {
+                        for ((rel, bytes) in bundled.files) {
+                            val f = File(target, rel)
+                            f.parentFile?.mkdirs()
+                            f.writeBytes(bytes)
+                        }
+                        oldManifest?.keys?.filter { it !in bundled.files }?.forEach { File(target, it).delete() }
+                        writeManifest(target, bundled.files)
+                        File(target, STAMP).writeText(hash)
+                    } catch (e: Exception) {
+                        if (hadFiles) restore(target, snapshot)
+                        throw e
+                    } finally {
+                        snapshot.deleteRecursively()
+                    }
+                }
+            }
         }
-        File(target, STAMP).writeText(hash)
+    }
+
+    private fun restore(target: File, snapshot: File) {
+        val snapshotRels = snapshot.walkTopDown().filter { it.isFile }
+            .map { it.relativeTo(snapshot).path.replace('\\', '/') }.toSet()
+        target.walkTopDown().filter { it.isFile }.forEach { f ->
+            val rel = f.relativeTo(target).path.replace('\\', '/')
+            if (rel !in snapshotRels && rel != LOCK) f.delete()
+        }
+        snapshot.walkTopDown().filter { it.isFile }.forEach { src ->
+            val rel = src.relativeTo(snapshot).path.replace('\\', '/')
+            if (rel == LOCK) return@forEach
+            val dst = File(target, rel)
+            dst.parentFile?.mkdirs()
+            dst.setWritable(true)
+            src.copyTo(dst, overwrite = true)
+        }
     }
 
     /** Read the bundled extension from plugin classpath resources (manifest-driven). */    fun fromClasspath(): BundledExtension? {
@@ -134,15 +231,21 @@ object ExtensionInstaller {
         }
         val stamp = stampFile.readText().trim()
         val installedVersion = versionOf(File(target, "package.json").takeIf { it.exists() }?.readBytes())
-        val upToDate = stamp == bundledHash
-        val hasLocalEdits = if (upToDate) false else {
-            val installed = bundled.files.keys.associateWith { rel ->
-                val f = File(target, rel)
-                if (f.exists()) f.readBytes() else ByteArray(0)
-            }
-            contentHash(installed) != stamp
+        val manifest = readManifest(target)
+        if (manifest != null) {
+            val v = verifyAgainstManifest(target, manifest)
+            val upToDate = stamp == bundledHash && !v.edited && !v.missing
+            return ExtensionStatus(true, installedVersion, bundledVersion, upToDate,
+                hasLocalEdits = v.edited, incomplete = v.missing)
         }
-        return ExtensionStatus(true, installedVersion, bundledVersion, upToDate, hasLocalEdits)
+        // Legacy stamp-only install: verify content, not just the stamp (tofix #6).
+        val installed = bundled.files.keys.associateWith { rel ->
+            val f = File(target, rel)
+            if (f.exists()) f.readBytes() else ByteArray(0)
+        }
+        val untouched = contentHash(installed) == stamp
+        val upToDate = stamp == bundledHash && untouched
+        return ExtensionStatus(true, installedVersion, bundledVersion, upToDate, hasLocalEdits = !untouched)
     }
 
     /** Parse `version` from a package.json payload; "?" when absent/unparseable. */
