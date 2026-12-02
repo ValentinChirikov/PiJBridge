@@ -1,7 +1,37 @@
 // Mirrors the Kotlin PathUtil rules (drive-letter lowercase, boundary containment).
+import { homedir } from "node:os";
+import { fileURLToPath } from "node:url";
+
 const DRIVE = /^[A-Za-z]:\//;
 const ABSOLUTE = /^([A-Za-z]:\/|\/)/;
 const isWindows = process.platform === "win32";
+const UNICODE_SPACES = /[\u00A0\u2000-\u200A\u202F\u205F\u3000]/g;
+
+/** pi's normalizeWindowsShellPath: Git Bash / MSYS / Cygwin / WSL drive forms -> native. */
+function normalizeWindowsShellPath(p: string): string {
+  if (!p.startsWith("/") || p.startsWith("//") || p.includes("\\")) return p;
+  const m = p.match(/^\/(?:mnt\/|cygdrive\/)?([a-z])(?:\/(.*))?$/i);
+  if (!m) return p;
+  const suffix = m[2]?.replaceAll("/", "\\");
+  return `${m[1].toUpperCase()}:\\${suffix ?? ""}`;
+}
+
+/** pi's normalizePath(input, {normalizeUnicodeSpaces, stripAtPrefix}) + tilde + file:// —
+ * the edit/write tools resolve inputs through exactly this before touching disk. */
+function expandLikePi(p: string): string {
+  let s = p.replace(UNICODE_SPACES, " ");
+  if (s.startsWith("@")) s = s.slice(1);
+  if (isWindows) s = normalizeWindowsShellPath(s);
+  const home = homedir();
+  if (s === "~") return home;
+  if (s.startsWith("~/") || (isWindows && s.startsWith("~\\"))) {
+    return home.replace(/[\\/]+$/, "") + "/" + s.slice(2);
+  }
+  if (/^file:\/\//.test(s)) {
+    try { return fileURLToPath(s); } catch { /* keep raw */ }
+  }
+  return s;
+}
 
 function isRoot(s: string): boolean {
   return s === "/" || /^[A-Za-z]:\/$/.test(s);
@@ -15,13 +45,20 @@ export function normalizePath(p: string): string {
   return s;
 }
 
-/** Resolve a tool path against cwd and lexically canonicalize `.`/`..` segments,
- * so containment checks and disk access see the same target pi will write. */
+/** Resolve a tool path against cwd exactly like pi's resolveToCwd (unicode spaces, @-prefix,
+ * MSYS drives, ~, file://, UNC, drive-less absolutes), then lexically canonicalize `.`/`..`
+ * segments, so containment checks and disk access see the same target pi will write. */
 export function resolvePath(p: string, cwd: string): string {
-  let s = p.replace(/\\/g, "/");
-  if (!ABSOLUTE.test(s)) s = cwd.replace(/\\/g, "/").replace(/\/+$/, "") + "/" + s;
+  let s = expandLikePi(p).replace(/\\/g, "/");
+  const c = cwd.replace(/\\/g, "/");
+  // win32: drive-less absolute ("/proj/x") resolves against the cwd's drive, like path.resolve.
+  if (isWindows && s.startsWith("/") && !s.startsWith("//")) {
+    const cwdDrive = c.match(/^[A-Za-z]:/);
+    if (cwdDrive) s = cwdDrive[0] + s;
+  }
+  if (!ABSOLUTE.test(s)) s = c.replace(/\/+$/, "") + "/" + s;
   const drive = s.match(/^[A-Za-z]:\//);
-  const root = drive ? drive[0] : s.startsWith("/") ? "/" : "";
+  const root = drive ? drive[0] : s.startsWith("//") ? "//" : s.startsWith("/") ? "/" : "";
   const out: string[] = [];
   for (const seg of s.slice(root.length).split("/")) {
     if (seg === "" || seg === ".") continue;

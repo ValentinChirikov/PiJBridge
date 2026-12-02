@@ -614,3 +614,24 @@ test("rejected first edit leaves no projection for the second", async () => {
     client.close(); await srv.close(); ws.cleanup();
   }
 });
+
+// ---- Review C1: @-prefixed paths must engage review (pi strips @ natively) ----
+
+test("@-prefixed relative edit engages review against the real target", async () => {
+  const ws = tempWorkspace();
+  const path = join(ws.dir, "a.kt");
+  writeFileSync(path, "foo bar");
+  let captured: any = null;
+  const srv = await makeServer((m, sock) => { if (m.method === "openDiff") { captured = m.params; reply(sock, m.id, ["FILE_SAVED", m.params.new_file_contents]); } });
+  const client = await connectedClient(srv.port);
+  const pi = fakePi();
+  try {
+    setupInterception(pi as any, client, new SettingsCache(), ws.folders);
+    await pi.fire("tool_call", editEvent("@a.kt", [{ oldText: "foo", newText: "baz" }]), { cwd: ws.dir, signal: undefined });
+    assert.ok(captured, "@a.kt resolves to a.kt natively — review must engage");
+    assert.equal(captured.old_file_path, normalizePath(path));
+    assert.equal(captured.new_file_contents, "baz bar");
+  } finally {
+    client.close(); await srv.close(); ws.cleanup();
+  }
+});

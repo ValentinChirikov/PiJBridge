@@ -81,3 +81,49 @@ test("workspaceRelative works with root folders", () => {
   assert.equal(workspaceRelative("c:/x.txt", ["c:/"]), "x.txt");
   assert.equal(workspaceRelative("/a/b.txt", ["/"]), "a/b.txt");
 });
+// ---- Review C1: parity with pi's resolveToCwd (@, ~, MSYS, unicode spaces, file://, UNC) ----
+
+test("resolvePath strips the @ prefix like pi", () => {
+  assert.equal(resolvePath("@src/a.ts", "F:/proj"), "f:/proj/src/a.ts");
+  assert.equal(resolvePath("@f:/proj/a.ts", "F:/elsewhere"), "f:/proj/a.ts");
+});
+
+test("resolvePath normalizes unicode spaces like pi", () => {
+  assert.equal(resolvePath("src/a\u00A0b.ts", "F:/proj"), "f:/proj/src/a b.ts");
+  assert.equal(resolvePath("src/a\u202Fb.ts", "F:/proj"), "f:/proj/src/a b.ts");
+});
+
+test("resolvePath expands ~ like pi", () => {
+  const saved = { home: process.env.HOME, profile: process.env.USERPROFILE };
+  process.env.HOME = "F:/home/user";
+  process.env.USERPROFILE = "F:/home/user";
+  try {
+    assert.equal(resolvePath("~/a.ts", "F:/proj"), "f:/home/user/a.ts");
+    assert.equal(resolvePath("~", "F:/proj"), "f:/home/user");
+  } finally {
+    if (saved.home === undefined) delete process.env.HOME; else process.env.HOME = saved.home;
+    if (saved.profile === undefined) delete process.env.USERPROFILE; else process.env.USERPROFILE = saved.profile;
+  }
+});
+
+test("resolvePath converts MSYS/Git-Bash drive paths on windows like pi", () => {
+  if (!isWindows) return; // pi applies normalizeWindowsShellPath on win32 only
+  assert.equal(resolvePath("/f/DevCloud/proj/a.ts", "C:/elsewhere"), "f:/DevCloud/proj/a.ts");
+  assert.equal(resolvePath("/mnt/f/DevCloud/a.ts", "C:/elsewhere"), "f:/DevCloud/a.ts");
+  assert.equal(resolvePath("/cygdrive/f/a.ts", "C:/elsewhere"), "f:/a.ts");
+});
+
+test("resolvePath handles file:// URLs like pi", () => {
+  const resolved = resolvePath("file:///F:/proj/a.ts", "F:/elsewhere");
+  assert.equal(resolved, "f:/proj/a.ts");
+});
+
+test("resolvePath preserves UNC roots", () => {
+  assert.equal(resolvePath("//server/share/a.ts", "F:/proj"), "//server/share/a.ts");
+  assert.equal(isInsideWorkspace("//server/share/a.ts", ["//server/share"]), true);
+});
+
+test("drive-less absolute paths resolve against the cwd drive on windows", () => {
+  if (!isWindows) return;
+  assert.equal(resolvePath("/proj/a.ts", "F:/x"), "f:/proj/a.ts");
+});
