@@ -394,21 +394,21 @@ test("toggle off: auto-approve decision no longer skips the diff", async () => {
   }
 });
 
-test("installed auto-approve build skips the diff without any runtime events", async () => {
+test("installed auto-approve build without runtime signals keeps the diff (ask mode)", async () => {
   const ws = tempWorkspace();
   const agent = tempAgentDirWithPermissionSystem("46.2.0-auto-approve.1");
   const prevAgentDir = process.env.PI_CODING_AGENT_DIR;
   process.env.PI_CODING_AGENT_DIR = agent.dir;
   const path = join(ws.dir, "a.kt");
-  let diffSent = false;
-  const srv = await makeServer((m) => { if (m.method === "openDiff") diffSent = true; });
+  let captured: any = null;
+  const srv = await makeServer((m, sock) => { if (m.method === "openDiff") { captured = m.params; reply(sock, m.id, ["FILE_SAVED", m.params.new_file_contents]); } });
   const client = await connectedClient(srv.port);
   const pi = fakePi();
   try {
     setupInterception(pi as any, client, new SettingsCache(), ws.folders);
     const ev = writeEvent(path, "hello");
     const res = await pi.fire("tool_call", ev, { signal: undefined });
-    assert.equal(diffSent, false, "no openDiff for an auto-approve build");
+    assert.ok(captured, "build capability alone must not disable review (tofix #4)");
     assert.equal(res.find((r) => r?.block), undefined);
     assert.equal(ev.input.content, "hello");
   } finally {

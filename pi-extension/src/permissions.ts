@@ -27,7 +27,7 @@ const USER_PROMPT_RESOLUTIONS = new Set([
 export class PermissionGate {
   private present = false;
   private autoApprove: boolean;
-  private autoApproveBuild = false;
+  private buildCapability = false;
 
   constructor(argv: string[] = process.argv) {
     this.autoApprove = argv.includes("--auto-approve");
@@ -39,10 +39,16 @@ export class PermissionGate {
   }
 
   /** Installed pi-permission-system build advertises auto-approve in its version string.
-   * Latched (a later user-prompt decision does not cancel a build-level signal). */
+   * Capability/presence detection ONLY (tofix #4, option A): it never skips diffs by
+   * itself — ask-mode sessions keep IDE review until a runtime auto-approve signal. */
   markAutoApproveBuild(): void {
     this.present = true;
-    this.autoApproveBuild = true;
+    this.buildCapability = true;
+  }
+
+  /** True when the installed build advertises auto-approve (capability, not session state). */
+  get hasAutoApproveCapability(): boolean {
+    return this.buildCapability;
   }
 
   /** Feed a `permissions:decision` payload; self-correcting latch (defensive reads). */
@@ -60,9 +66,9 @@ export class PermissionGate {
     // gate_error carry no signal.
   }
 
-  /** True when permission-system is present and auto-approve covers own asks. */
+  /** True when permission-system is present and THIS SESSION is actively auto-approved. */
   get shouldSkipDiff(): boolean {
-    return this.present && (this.autoApprove || this.autoApproveBuild);
+    return this.present && this.autoApprove;
   }
 }
 

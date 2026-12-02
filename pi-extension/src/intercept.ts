@@ -49,9 +49,9 @@ export function setupInterception(
 
   // Defer to pi-permission-system when it is present and auto-approve covers own
   // asks (option A): it adjudicates edit/write itself, so no IDE diff is opened.
-  // Presence/auto-approve comes from runtime broadcasts, the --auto-approve flag,
-  // or an installed build whose version contains 'auto-approve'. The IDE settings
-  // toggle (skipDiffForAutoApprove) gates the whole defer path.
+  // Session auto-approve comes from runtime broadcasts or the --auto-approve flag;
+  // an installed 'auto-approve' build only signals presence/capability — ask mode
+  // keeps IDE review. The IDE toggle (skipDiffForAutoApprove) gates the defer path.
   const gate = new PermissionGate();
   if (detectAutoApproveBuild()) gate.markAutoApproveBuild();
   pi.events?.on?.("permissions:ready", () => gate.markPresent());

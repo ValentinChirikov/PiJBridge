@@ -62,16 +62,24 @@ test("versionHasAutoApprove matches only string versions containing the marker",
   assert.equal(versionHasAutoApprove(46), false);
 });
 
-test("auto-approve build alone -> skip diff (implies presence)", () => {
+test("build marker alone -> diff stays (capability, not session auto-approve)", () => {
   const g = new PermissionGate([]);
   g.markAutoApproveBuild();
-  assert.equal(g.shouldSkipDiff, true);
+  assert.equal(g.shouldSkipDiff, false, "ask mode must keep IDE review (tofix #4, option A)");
 });
 
-test("build signal is latched: later user-prompt decision does not cancel it", () => {
+test("build marker + runtime auto_approved skips; user-prompt decision restores review", () => {
   const g = new PermissionGate([]);
   g.markAutoApproveBuild();
+  g.observe({ resolution: "auto_approved", forwarding: null });
+  assert.equal(g.shouldSkipDiff, true);
   g.observe({ resolution: "user_approved" });
+  assert.equal(g.shouldSkipDiff, false, "no permanent latch");
+});
+
+test("build marker + --auto-approve flag skips at launch", () => {
+  const g = new PermissionGate(["pi", "--auto-approve"]);
+  g.markAutoApproveBuild();
   assert.equal(g.shouldSkipDiff, true);
 });
 
