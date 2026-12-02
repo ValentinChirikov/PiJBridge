@@ -39,6 +39,7 @@ class BridgeService(private val project: Project) : Disposable {
         private set
     var server: BridgeServer? = null
         private set
+    private var boundHost: String? = null
     var workspaceFolders: List<String> = emptyList()
         private set
     var notifier: ContextNotifier? = null
@@ -52,7 +53,7 @@ class BridgeService(private val project: Project) : Disposable {
         if (server != null) return
         workspaceFolders = computeWorkspaceFolders()
         val settings = BridgeSettings.getInstance().state
-        val host = if (settings.bindAllInterfaces) "0.0.0.0" else "127.0.0.1"
+        val host = hostFor(settings.bindAllInterfaces)
         val newPort = LockFile.findFreePort()
         val token = LockFile.newToken()
 
@@ -84,6 +85,7 @@ class BridgeService(private val project: Project) : Disposable {
             lockCreated = true
             server = srv
             port = newPort
+            boundHost = host
             notifier = ContextNotifier(project, this, scope).also { it.start() }
             log.info("PiJBridge listening on $host:$newPort for ${project.name}")
         } catch (e: Exception) {
@@ -91,6 +93,7 @@ class BridgeService(private val project: Project) : Disposable {
             if (lockCreated) runCatching { LockFile.delete(newPort) }
             server = null
             port = -1
+            boundHost = null
             notifier = null
             log.warn("PiJBridge start failed for ${project.name}", e)
             runCatching {
@@ -142,7 +145,28 @@ class BridgeService(private val project: Project) : Disposable {
 
     fun clients(): List<BridgeServer.Client> = server?.clients ?: emptyList()
 
+    /** Stop everything the current run owns and start fresh (bind-all apply, tofix #14). */
+    fun restart() {
+        notifier?.stop()
+        notifier = null
+        server?.stop()
+        server = null
+        if (port > 0) LockFile.delete(port)
+        port = -1
+        boundHost = null
+        start()
+    }
+
+    /** Rebind only when the running server's host no longer matches the setting. */
+    fun rebindIfNeeded() {
+        if (needsRebind(server != null, boundHost, BridgeSettings.getInstance().state.bindAllInterfaces)) {
+            log.info("PiJBridge rebinding: bind-all setting changed")
+            restart()
+        }
+    }
+
     override fun dispose() {
+        notifier?.stop()
         notifier = null
         server?.stop()
         server = null
@@ -153,5 +177,10 @@ class BridgeService(private val project: Project) : Disposable {
 
     companion object {
         fun getInstance(p: Project): BridgeService = p.service()
+
+        internal fun hostFor(bindAll: Boolean): String = if (bindAll) "0.0.0.0" else "127.0.0.1"
+
+        internal fun needsRebind(running: Boolean, boundHost: String?, bindAll: Boolean): Boolean =
+            running && boundHost != hostFor(bindAll)
     }
 }

@@ -46,6 +46,18 @@ class ContextNotifier(
         }
     }
 
+    /** Unsubscribe everything so a restarted service does not double-listen (tofix #14). */
+    fun stop() {
+        selectionJob?.cancel()
+        diagnosticsJob?.cancel()
+        connection.disconnect()
+        com.intellij.openapi.application.ApplicationManager.getApplication().invokeLater {
+            FileEditorManager.getInstance(project).allEditors.filterIsInstance<TextEditor>().forEach {
+                it.editor.selectionModel.removeSelectionListener(selectionListener)
+            }
+        }
+    }
+
     fun start() {
         com.intellij.openapi.application.ApplicationManager.getApplication().invokeLater {
             FileEditorManager.getInstance(project).allEditors.filterIsInstance<TextEditor>().forEach {

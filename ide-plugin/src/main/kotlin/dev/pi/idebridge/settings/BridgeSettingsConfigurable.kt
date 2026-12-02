@@ -2,6 +2,7 @@ package dev.pi.idebridge.settings
 
 import com.intellij.openapi.options.SearchableConfigurable
 import com.intellij.openapi.application.ApplicationManager
+import com.intellij.openapi.application.EDT
 import com.intellij.openapi.fileEditor.FileEditorManager
 import com.intellij.openapi.project.ProjectManager
 import com.intellij.openapi.ui.DialogPanel
@@ -16,9 +17,16 @@ import dev.pi.idebridge.bridge.BridgeService
 import dev.pi.idebridge.bridge.ExtensionInstaller
 import dev.pi.idebridge.bridge.PermissionSystem
 import dev.pi.idebridge.bridge.tools.SelectionTool
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.jetbrains.plugins.terminal.TerminalToolWindowManager
 import java.awt.Color
 import java.io.File
+import javax.swing.JButton
 import javax.swing.JComponent
 import javax.swing.JLabel
 
@@ -28,11 +36,15 @@ class BridgeSettingsConfigurable : SearchableConfigurable {
     private var panel: DialogPanel? = null
     private var extensionLabel: JLabel? = null
     private var permissionLabel: JLabel? = null
+    private var updateButton: JButton? = null
+    // Extension I/O runs here, never on the EDT (tofix #17). Recreated per createComponent.
+    private var uiScope: CoroutineScope? = null
 
     override fun getId(): String = "dev.pi.idebridge.settings"
     override fun getDisplayName(): String = "PiJBridge"
 
     override fun createComponent(): JComponent {
+        uiScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         val state = BridgeSettings.getInstance().state
         val p = panel {
             row("pi command:") {
@@ -82,7 +94,7 @@ class BridgeSettingsConfigurable : SearchableConfigurable {
                 .comment("On project startup, check the bundled PiJBridge extension and ask before installing/updating.") }
             row("pi extension:") {
                 extensionLabel = label("").component
-                button("Update pi extension") { updateExtension() }
+                updateButton = button("Update pi extension") { updateExtension() }.component
             }
             row("Changelog:") {
                 button("View changelog") { showChangelog() }
@@ -138,21 +150,32 @@ class BridgeSettingsConfigurable : SearchableConfigurable {
 
     private fun refreshExtensionRow() {
         val lbl = extensionLabel ?: return
-        val bundled = ExtensionInstaller.fromClasspath()
-        if (bundled == null) { lbl.text = "bundle unavailable"; lbl.foreground = JBColor.RED; return }
-        reportMigration(ExtensionInstaller.migrateLegacyInstall(File(System.getProperty("user.home")), System.getenv()))
-        val target = ExtensionInstaller.targetDir(File(System.getProperty("user.home")), System.getenv())
-        val st = ExtensionInstaller.status(target, bundled)
-        val green = JBColor(Color(0x2E7D32), Color(0x59A869))
-        val amber = JBColor(Color(0xB8860B), Color(0xD9A62E))
-        lbl.foreground = if (st.upToDate) green else amber
-        lbl.text = when {
-            !st.installed -> "not installed (plugin bundles ${st.bundledVersion})"
-            st.unmanaged -> "unmanaged installation (plugin bundles ${st.bundledVersion})"
-            st.upToDate -> "${st.installedVersion} — up to date"
-            st.incomplete -> "${st.installedVersion} — incomplete installation, update available"
-            st.hasLocalEdits -> "${st.installedVersion} — local edits, update available"
-            else -> "${st.installedVersion} — update available (${st.bundledVersion})"
+        lbl.text = "checking…"
+        uiScope?.launch {
+            val computed = withContext(Dispatchers.IO) {
+                val bundled = ExtensionInstaller.fromClasspath() ?: return@withContext null
+                val home = File(System.getProperty("user.home"))
+                val migration = ExtensionInstaller.migrateLegacyInstall(home, System.getenv())
+                val target = ExtensionInstaller.targetDir(home, System.getenv())
+                Pair(migration, ExtensionInstaller.status(target, bundled))
+            }
+            withContext(Dispatchers.EDT) {
+                if (panel == null) return@withContext
+                if (computed == null) { lbl.text = "bundle unavailable"; lbl.foreground = JBColor.RED; return@withContext }
+                reportMigration(computed.first)
+                val st = computed.second
+                val green = JBColor(Color(0x2E7D32), Color(0x59A869))
+                val amber = JBColor(Color(0xB8860B), Color(0xD9A62E))
+                lbl.foreground = if (st.upToDate) green else amber
+                lbl.text = when {
+                    !st.installed -> "not installed (plugin bundles ${st.bundledVersion})"
+                    st.unmanaged -> "unmanaged installation (plugin bundles ${st.bundledVersion})"
+                    st.upToDate -> "${st.installedVersion} — up to date"
+                    st.incomplete -> "${st.installedVersion} — incomplete installation, update available"
+                    st.hasLocalEdits -> "${st.installedVersion} — local edits, update available"
+                    else -> "${st.installedVersion} — update available (${st.bundledVersion})"
+                }
+            }
         }
     }
 
@@ -184,38 +207,60 @@ class BridgeSettingsConfigurable : SearchableConfigurable {
     }
 
     private fun updateExtension() {
-        val bundled = ExtensionInstaller.fromClasspath() ?: return
-        reportMigration(ExtensionInstaller.migrateLegacyInstall(File(System.getProperty("user.home")), System.getenv()))
-        val target = ExtensionInstaller.targetDir(File(System.getProperty("user.home")), System.getenv())
-        val st = ExtensionInstaller.status(target, bundled)
-        if (st.upToDate) {
-            Messages.showInfoMessage("PiJBridge extension is up to date (${st.bundledVersion}).", "PiJBridge")
-            return
+        val btn = updateButton
+        btn?.isEnabled = false // no double-click while work is running (tofix #17)
+        uiScope?.launch {
+            try {
+                val bundled = withContext(Dispatchers.IO) { ExtensionInstaller.fromClasspath() } ?: return@launch
+                val home = File(System.getProperty("user.home"))
+                val migration = withContext(Dispatchers.IO) { ExtensionInstaller.migrateLegacyInstall(home, System.getenv()) }
+                withContext(Dispatchers.EDT) { reportMigration(migration) }
+                val target = ExtensionInstaller.targetDir(home, System.getenv())
+                val st = withContext(Dispatchers.IO) { ExtensionInstaller.status(target, bundled) }
+                if (st.upToDate) {
+                    withContext(Dispatchers.EDT) { Messages.showInfoMessage("PiJBridge extension is up to date (${st.bundledVersion}).", "PiJBridge") }
+                    return@launch
+                }
+                if (st.unmanaged) {
+                    val ok = withContext(Dispatchers.EDT) {
+                        Messages.showYesNoDialog(
+                            "An unmanaged installation exists at ${target.path} (no version stamp).\n" +
+                            "Overwrite with bundled ${st.bundledVersion}? A backup is kept next to it.",
+                            "PiJBridge", Messages.getWarningIcon(),
+                        ) == Messages.YES
+                    }
+                    if (!ok) return@launch
+                    withContext(Dispatchers.IO) { ExtensionInstaller.installOrUpdate(target, bundled, force = true) }
+                    withContext(Dispatchers.EDT) {
+                        refreshExtensionRow()
+                        Messages.showInfoMessage("PiJBridge extension installed (previous files backed up). Run /reload in pi to apply.", "PiJBridge")
+                    }
+                    return@launch
+                }
+                if (st.hasLocalEdits) {
+                    val ok = withContext(Dispatchers.EDT) {
+                        Messages.showYesNoDialog(
+                            "Local edits detected in ${target.path}.\nOverwrite with bundled ${st.bundledVersion}?",
+                            "PiJBridge", Messages.getWarningIcon(),
+                        ) == Messages.YES
+                    }
+                    if (!ok) return@launch
+                    withContext(Dispatchers.IO) { ExtensionInstaller.installOrUpdate(target, bundled, force = true) }
+                } else {
+                    withContext(Dispatchers.IO) { ExtensionInstaller.installOrUpdate(target, bundled) }
+                }
+                withContext(Dispatchers.EDT) {
+                    refreshExtensionRow()
+                    Messages.showInfoMessage("PiJBridge extension updated to ${st.bundledVersion}. Run /reload in pi to apply.", "PiJBridge")
+                }
+            } catch (e: Exception) {
+                withContext(Dispatchers.EDT) {
+                    Messages.showMessageDialog("PiJBridge extension update failed: ${e.message}", "PiJBridge", Messages.getErrorIcon())
+                }
+            } finally {
+                withContext(Dispatchers.EDT) { btn?.isEnabled = true }
+            }
         }
-        if (st.unmanaged) {
-            val ok = Messages.showYesNoDialog(
-                "An unmanaged installation exists at ${target.path} (no version stamp).\n" +
-                "Overwrite with bundled ${st.bundledVersion}? A backup is kept next to it.",
-                "PiJBridge", Messages.getWarningIcon(),
-            ) == Messages.YES
-            if (!ok) return
-            ExtensionInstaller.installOrUpdate(target, bundled, force = true)
-            refreshExtensionRow()
-            Messages.showInfoMessage("PiJBridge extension installed (previous files backed up). Run /reload in pi to apply.", "PiJBridge")
-            return
-        }
-        if (st.hasLocalEdits) {
-            val ok = Messages.showYesNoDialog(
-                "Local edits detected in ${target.path}.\nOverwrite with bundled ${st.bundledVersion}?",
-                "PiJBridge", Messages.getWarningIcon(),
-            ) == Messages.YES
-            if (!ok) return
-            ExtensionInstaller.installOrUpdate(target, bundled, force = true)
-        } else {
-            ExtensionInstaller.installOrUpdate(target, bundled)
-        }
-        refreshExtensionRow()
-        Messages.showInfoMessage("PiJBridge extension updated to ${st.bundledVersion}. Run /reload in pi to apply.", "PiJBridge")
     }
 
     override fun isModified(): Boolean = panel?.isModified() ?: false
@@ -225,7 +270,10 @@ class BridgeSettingsConfigurable : SearchableConfigurable {
         val payload = SelectionTool.settingsPayload()
         for (project in ProjectManager.getInstance().openProjects) {
             if (!project.isDisposed) {
-                BridgeService.getInstance(project).broadcast("settings_changed", payload)
+                val service = BridgeService.getInstance(project)
+                service.broadcast("settings_changed", payload)
+                // Rebind off the EDT: stopping/starting the server does socket I/O (tofix #14, #17).
+                ApplicationManager.getApplication().executeOnPooledThread { service.rebindIfNeeded() }
             }
         }
     }
@@ -235,6 +283,11 @@ class BridgeSettingsConfigurable : SearchableConfigurable {
     }
 
     override fun disposeUIResources() {
+        uiScope?.cancel()
+        uiScope = null
         panel = null
+        extensionLabel = null
+        permissionLabel = null
+        updateButton = null
     }
 }
