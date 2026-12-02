@@ -10,7 +10,11 @@ plugins {
 }
 
 group = "dev.pi.idebridge"
-version = "0.2.2"
+version = "0.2.3"
+
+base {
+    archivesName = "PiJBridge"
+}
 
 kotlin {
     jvmToolchain(21)
@@ -59,10 +63,24 @@ intellijPlatform {
         // Keep in sync with the latest section of ../CHANGELOG.md (bundled below).
         changeNotes.set(
             """
-            <b>0.2.2</b>
+            <b>0.2.3</b> &mdash; reliability release:
             <ul>
-              <li>IDE footer status tinted with the active pi theme's accent color
-                  (plain-text fallback); neighbors unaffected.</li>
+              <li>Every pi edit/write is reviewed: relative, @-prefixed, ~, Git-Bash-style and
+                  fuzzy-matched edits (smart quotes, dashes, whitespace) all open the IDE diff.</li>
+              <li>Multi-edit previews match pi's native semantics; consecutive same-file edits
+                  review against the latest approved content.</li>
+              <li>Auto-approve bypass applies only while the session is actively auto-approved;
+                  ask mode always keeps IDE review.</li>
+              <li>Installer protects manual/unmanaged installs (backup before overwrite), verifies
+                  installed files, handles bundle file-set changes, and updates are locked and
+                  rollback-safe; legacy migration conflicts are surfaced.</li>
+              <li>Cancellation-safe diff lifecycle, per-client request scoping, request timeouts,
+                  and proper JSON-RPC errors for invalid frames.</li>
+              <li>Honest tool results: diagnostics flag incomplete analysis, reformat timeouts error,
+                  open_files reports opened/failed paths.</li>
+              <li>Settings no longer freeze during extension checks; the bind-all toggle rebinds
+                  without disconnecting running pi sessions.</li>
+              <li>Fixed an IDE error about synchronous refresh under a read lock.</li>
             </ul>
             Full history: CHANGELOG.md (View changelog in Settings &rsaquo; Tools &rsaquo; PiJBridge).
             """.trimIndent()

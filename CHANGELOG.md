@@ -12,6 +12,49 @@ MINOR, fix → PATCH) in both `ide-plugin/build.gradle.kts` and `pi-extension/pa
 adds a section below, and updates `changeNotes` in `build.gradle.kts`. Unreleased work may
 fold into the upcoming version; once released, the next change bumps again.
 
+## [0.2.3] - 2026-12-02
+
+### Fixed
+- Review coverage: tool paths are resolved against the session cwd with pi's full input
+  normalization (relative, `@`-prefixed, `~`, Git-Bash/MSYS drives, unicode spaces, `file://`
+  URLs, UNC, drive roots), so no in-workspace edit can bypass the IDE diff.
+- Edit previews mirror pi's native matching exactly: original-snapshot matching, fuzzy
+  fallback (trailing whitespace, smart quotes, unicode dashes/spaces, NFKC), uniqueness and
+  overlap rules; edits pi would reject pass through to its native error instead of previewing
+  a false success.
+- Same-file batches: the second review builds on the first approved content (pi preflights
+  sibling calls before writing); hand-edited diffs apply natively afterwards. Projections are
+  invalidated at run/session end so aborted batches cannot leak phantom content.
+- Auto-approve: an installed auto-approve build is capability detection only; the diff bypass
+  applies while the session is actively auto-approved, and ask-mode decisions restore review.
+- Installer: populated un-stamped (manual/legacy) installs are never silently overwritten —
+  explicit warning + backup first; per-file manifest verification distinguishes current,
+  modified and incomplete installs; bundle file additions/removals/renames update cleanly and
+  stale files are removed; installs are inter-process locked and rollback-safe; legacy
+  migration conflicts (both dirs present, rename failure) are surfaced, never silent.
+- Diff/request lifecycle: requests run in per-client scopes and die with their client;
+  disconnect/cancellation at any point cleans up tabs, registry entries and bus connections;
+  cancellation tombstones are bounded; client requests have deadlines (interactive diffs
+  exempt); aborts send diff_cancel only for transmitted openDiff; invalid JSON-RPC frames get
+  -32700/-32600/-32602 instead of silence.
+- Startup is failure-atomic (bind before publishing discovery metadata, full rollback on
+  failure); lockfiles publish atomically with owner-only permissions where supported.
+- Honest tool results: diagnostics flag incomplete analysis on timeout, reformat timeouts
+  return errors, `open_files` reports opened/failed paths, background `openFile` selects in the
+  opened file's editor (or errors) instead of silently no-oping.
+- Settings: extension checks/updates run off the EDT with the update button disabled while
+  working; the bind-all toggle rebinds the server reusing port+token so running pi sessions
+  survive; the diff extension only touches Pi-owned diffs.
+- IDE error "Do not perform a synchronous refresh under read lock" when resolving files
+  (refresh now runs outside the read action).
+- Selection context reinjects when the same text is selected at a different range;
+  `/ide setup-mcp` preserves invalid mcp.json instead of replacing it.
+
+### Changed
+- Dev dependency on `@earendil-works/pi-coding-agent` comes from the npm registry (no
+  machine-local paths); `runLocalIde` reads `pijbridge.idePath` / `PIJBRIDGE_IDE_PATH`.
+- Released under the MIT license; distribution zip named `PiJBridge-<version>.zip`.
+
 ## [0.2.2] - 2026-12-02
 
 ### Changed
