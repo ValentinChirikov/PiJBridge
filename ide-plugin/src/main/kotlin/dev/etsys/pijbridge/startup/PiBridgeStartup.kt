@@ -1,17 +1,20 @@
 package dev.etsys.pijbridge.startup
 
+import com.intellij.notification.NotificationAction
 import com.intellij.notification.NotificationGroupManager
 import com.intellij.notification.NotificationType
-import com.intellij.openapi.application.EDT
+import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.diagnostic.logger
+import com.intellij.openapi.options.ShowSettingsUtil
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.startup.ProjectActivity
-import com.intellij.openapi.ui.Messages
 import dev.etsys.pijbridge.bridge.BridgeService
+import dev.etsys.pijbridge.bridge.BundledExtension
 import dev.etsys.pijbridge.bridge.ExtensionInstaller
 import dev.etsys.pijbridge.bridge.InstallOutcome
 import dev.etsys.pijbridge.bridge.MigrationResult
 import dev.etsys.pijbridge.settings.BridgeSettings
+import dev.etsys.pijbridge.settings.BridgeSettingsConfigurable
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -23,7 +26,11 @@ class PiBridgeStartup : ProjectActivity {
         if (BridgeSettings.getInstance().state.autoInstallExtension) installExtension(project)
     }
 
-    /** Check the installed extension; ask before installing/updating. Never break startup. */
+    /**
+     * Check the installed extension; offer install/update via non-blocking notifications.
+     * Never shows a modal dialog (Marketplace install-plugin-test times out on startup
+     * dialogs) and never breaks startup.
+     */
     private suspend fun installExtension(project: Project) {
         try {
             val bundled = withContext(Dispatchers.IO) { ExtensionInstaller.fromClasspath() } ?: return
@@ -41,40 +48,46 @@ class PiBridgeStartup : ProjectActivity {
             }
             val target = ExtensionInstaller.targetDir(home, System.getenv())
             val st = withContext(Dispatchers.IO) { ExtensionInstaller.status(target, bundled) }
-            if (st.upToDate) return
-            if (st.unmanaged) {
-                val yes = withContext(Dispatchers.EDT) {
-                    Messages.showYesNoDialog(project,
-                        "An unmanaged PiJBridge installation exists at ${target.path} (no version stamp).\n" +
-                        "Overwrite it with the bundled ${st.bundledVersion}? A backup is kept next to it.",
-                        "PiJBridge", Messages.getWarningIcon()) == Messages.YES
+            val prompt = installPromptFor(st, target.path) ?: return
+            val type = if (prompt.warning) NotificationType.WARNING else NotificationType.INFORMATION
+            val n = NotificationGroupManager.getInstance().getNotificationGroup("PiJBridge")
+                .createNotification(prompt.title, prompt.body, type)
+            when (prompt.action) {
+                InstallPrompt.Action.INSTALL, InstallPrompt.Action.UPDATE -> {
+                    val label = if (prompt.action == InstallPrompt.Action.UPDATE) "Update" else "Install"
+                    n.addAction(NotificationAction.createSimple(label) {
+                        n.expire()
+                        runInstall(project, target, bundled)
+                    })
                 }
-                if (!yes) return
-                if (withContext(Dispatchers.IO) { ExtensionInstaller.installOrUpdate(target, bundled, force = true) } == InstallOutcome.INSTALLED) {
-                    notify(project, "PiJBridge extension installed", "Previous files backed up. Start pi in the IDE terminal (or run /reload).")
-                }
-                return
+                InstallPrompt.Action.OPEN_SETTINGS ->
+                    n.addAction(NotificationAction.createSimple("Open Settings") {
+                        n.expire()
+                        ShowSettingsUtil.getInstance().showSettingsDialog(project, BridgeSettingsConfigurable::class.java)
+                    })
             }
-            if (st.hasLocalEdits) {
-                notify(project, "PiJBridge extension has local edits",
-                    "Bundled update skipped to preserve your changes in ${target.path}. Update from Settings › Tools › PiJBridge.")
-                return
-            }
-            val msg = if (!st.installed)
-                "Install the PiJBridge extension (${st.bundledVersion}) into pi's extensions dir?\n${target.path}"
-            else
-                "Update the PiJBridge extension ${st.installedVersion} → ${st.bundledVersion}?\n${target.path}"
-            val yes = withContext(Dispatchers.EDT) {
-                Messages.showYesNoDialog(project, msg, "PiJBridge", Messages.getQuestionIcon()) == Messages.YES
-            }
-            if (!yes) return
-            when (withContext(Dispatchers.IO) { ExtensionInstaller.installOrUpdate(target, bundled) }) {
-                InstallOutcome.INSTALLED -> notify(project, "PiJBridge extension installed", "Start pi in the IDE terminal (or run /reload).")
-                InstallOutcome.UPDATED -> notify(project, "PiJBridge extension updated", "Run /reload in pi (or restart it) to apply.")
-                else -> {}
-            }
+            n.notify(project)
         } catch (e: Exception) {
             logger<PiBridgeStartup>().warn("PiJBridge extension auto-install failed", e)
+        }
+    }
+
+    /** Runs after an explicit user click on the notification action; file I/O off the EDT. */
+    private fun runInstall(project: Project, target: File, bundled: BundledExtension) {
+        ApplicationManager.getApplication().executeOnPooledThread {
+            try {
+                when (ExtensionInstaller.installOrUpdate(target, bundled)) {
+                    InstallOutcome.INSTALLED -> notify(project, "PiJBridge extension installed",
+                        "Start pi in the IDE terminal (or run /reload).")
+                    InstallOutcome.UPDATED -> notify(project, "PiJBridge extension updated",
+                        "Run /reload in pi (or restart it) to apply.")
+                    else -> {}
+                }
+            } catch (e: Exception) {
+                logger<PiBridgeStartup>().warn("PiJBridge extension install failed", e)
+                notify(project, "PiJBridge extension install failed", e.message ?: "See idea.log for details.",
+                    NotificationType.ERROR)
+            }
         }
     }
 

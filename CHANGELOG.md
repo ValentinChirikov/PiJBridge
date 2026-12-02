@@ -12,6 +12,19 @@ MINOR, fix → PATCH) in both `ide-plugin/build.gradle.kts` and `pi-extension/pa
 adds a section below, and updates `changeNotes` in `build.gradle.kts`. Unreleased work may
 fold into the upcoming version; once released, the next change bumps again.
 
+## [0.2.4] - 2026-12-02
+
+### Fixed
+- Startup no longer shows modal dialogs: the extension install/update offer is a non-blocking
+  notification with an Install/Update action; unmanaged installs route to Settings for review.
+  Fixes the Marketplace automated check timing out on a startup dialog (and the accompanying
+  trial-widget assertion failure in the same blocked run).
+- Removed the deprecated `HighlightSeverity.INFO` usage (dead branch); verifier reports zero
+  deprecated usages.
+
+### Changed
+- Compatibility capped at `untilBuild 262.*` (2026.2.x, incl. 2026.2.5.1); floor remains 2024.2.
+
 ## [0.2.3] - 2026-12-02
 
 ### Fixed

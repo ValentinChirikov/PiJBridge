@@ -1,6 +1,6 @@
 {
   "name": "pijbridge",
-  "version": "0.2.3",
+  "version": "0.2.4",
   "description": "Pi extension bridging pi to the JetBrains IDE (PiJBridge plugin).",
   "type": "module",
   "private": true,

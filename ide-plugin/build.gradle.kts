@@ -10,7 +10,7 @@ plugins {
 }
 
 group = "dev.etsys"
-version = "0.2.3"
+version = "0.2.4"
 
 base {
     archivesName = "PiJBridge"
@@ -64,31 +64,21 @@ intellijPlatform {
         // Keep in sync with the latest section of ../CHANGELOG.md (bundled below).
         changeNotes.set(
             """
-            <b>0.2.3</b> &mdash; reliability release:
+            <b>0.2.4</b>:
             <ul>
-              <li>Every pi edit/write is reviewed: relative, @-prefixed, ~, Git-Bash-style and
-                  fuzzy-matched edits (smart quotes, dashes, whitespace) all open the IDE diff.</li>
-              <li>Multi-edit previews match pi's native semantics; consecutive same-file edits
-                  review against the latest approved content.</li>
-              <li>Auto-approve bypass applies only while the session is actively auto-approved;
-                  ask mode always keeps IDE review.</li>
-              <li>Installer protects manual/unmanaged installs (backup before overwrite), verifies
-                  installed files, handles bundle file-set changes, and updates are locked and
-                  rollback-safe; legacy migration conflicts are surfaced.</li>
-              <li>Cancellation-safe diff lifecycle, per-client request scoping, request timeouts,
-                  and proper JSON-RPC errors for invalid frames.</li>
-              <li>Honest tool results: diagnostics flag incomplete analysis, reformat timeouts error,
-                  open_files reports opened/failed paths.</li>
-              <li>Settings no longer freeze during extension checks; the bind-all toggle rebinds
-                  without disconnecting running pi sessions.</li>
-              <li>Fixed an IDE error about synchronous refresh under a read lock.</li>
+              <li>Startup no longer shows modal dialogs: extension install/update is offered via
+                  non-blocking notifications with Install/Update actions; unmanaged installs route
+                  to Settings for review.</li>
+              <li>Compatibility capped at 2026.2.x (since 2024.2).</li>
+              <li>Removed a deprecated API usage; plugin verifier reports no deprecated usages.</li>
             </ul>
             Full history: CHANGELOG.md (View changelog in Settings &rsaquo; Tools &rsaquo; PiJBridge).
             """.trimIndent()
         )
         ideaVersion {
             sinceBuild = "242"
-            untilBuild = provider { null }
+            // Cap at the 2026.2 line (covers 2026.2.5.1 and its 2026.2.x patches; excludes 2026.3+).
+            untilBuild = "262.*"
         }
     }
     pluginVerification {
