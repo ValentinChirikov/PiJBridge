@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { isToolCallEventType, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import type { BridgeClient } from "./client.ts";
 import type { SettingsCache } from "./settings.ts";
-import { normalizePath, isInsideWorkspace, workspaceRelative } from "./paths.ts";
+import { resolvePath, isInsideWorkspace, workspaceRelative } from "./paths.ts";
 import { PermissionGate, versionHasAutoApprove } from "./permissions.ts";
 
 /**
@@ -79,7 +79,9 @@ export function setupInterception(
     if (client.state !== "connected") return;
     if (settings.current.skipDiffForAutoApprove && gate.shouldSkipDiff) return; // permission-system auto-approve adjudicates
 
-    const path = normalizePath((event.input as any).path);
+    // Resolve relative paths and canonicalize dot segments BEFORE containment/disk access;
+    // event.input.path stays untouched — pi resolves it natively against the same cwd.
+    const path = resolvePath((event.input as any).path, ctx?.cwd ?? process.cwd());
     if (!isInsideWorkspace(path, workspaceFolders)) return;
 
     const prev = fileLocks.get(path) ?? Promise.resolve();

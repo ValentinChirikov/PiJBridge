@@ -430,3 +430,77 @@ test("installed auto-approve build skips the diff without any runtime events", a
     client.close(); await srv.close(); ws.cleanup(); agent.cleanup();
   }
 });
+// ---- Task 1: relative paths and dot segments (tofix #1) ----
+
+test("relative-path edit resolves against ctx.cwd and opens the diff", async () => {
+  const ws = tempWorkspace();
+  const path = join(ws.dir, "a.kt");
+  writeFileSync(path, "foo bar");
+  let captured: any = null;
+  const srv = await makeServer((m, sock) => { if (m.method === "openDiff") { captured = m.params; reply(sock, m.id, ["FILE_SAVED", m.params.new_file_contents]); } });
+  const client = await connectedClient(srv.port);
+  const pi = fakePi();
+  try {
+    setupInterception(pi as any, client, new SettingsCache(), ws.folders);
+    await pi.fire("tool_call", editEvent("a.kt", [{ oldText: "foo", newText: "baz" }]), { cwd: ws.dir, signal: undefined });
+    assert.ok(captured, "relative edit must engage review");
+    assert.equal(captured.old_file_path, normalizePath(path));
+    assert.equal(captured.new_file_contents, "baz bar");
+    assert.equal(captured.tab_name, "edit: a.kt");
+  } finally {
+    client.close(); await srv.close(); ws.cleanup();
+  }
+});
+
+test("relative-path write resolves against ctx.cwd and opens the diff", async () => {
+  const ws = tempWorkspace();
+  let captured: any = null;
+  const srv = await makeServer((m, sock) => { if (m.method === "openDiff") { captured = m.params; reply(sock, m.id, ["FILE_SAVED", m.params.new_file_contents]); } });
+  const client = await connectedClient(srv.port);
+  const pi = fakePi();
+  try {
+    setupInterception(pi as any, client, new SettingsCache(), ws.folders);
+    await pi.fire("tool_call", writeEvent("new.kt", "hello"), { cwd: ws.dir, signal: undefined });
+    assert.ok(captured, "relative write must engage review");
+    assert.equal(captured.old_file_path, normalizePath(join(ws.dir, "new.kt")));
+    assert.equal(captured.tab_name, "write: new.kt");
+  } finally {
+    client.close(); await srv.close(); ws.cleanup();
+  }
+});
+
+test("absolute path with .. escaping the workspace passes through", async () => {
+  const ws = tempWorkspace();
+  let diffSent = false;
+  const srv = await makeServer((m, sock) => { if (m.method === "openDiff") { diffSent = true; reply(sock, m.id, ["FILE_SAVED", m.params.new_file_contents]); } });
+  const client = await connectedClient(srv.port);
+  const pi = fakePi();
+  try {
+    setupInterception(pi as any, client, new SettingsCache(), ws.folders);
+    const ev = writeEvent(ws.dir + "/../outside.kt", "hello");
+    const res = await pi.fire("tool_call", ev, { cwd: ws.dir, signal: undefined });
+    assert.equal(diffSent, false, "outside-workspace target must not open a diff");
+    assert.equal(res.find((r) => r?.block), undefined);
+  } finally {
+    client.close(); await srv.close(); ws.cleanup();
+  }
+});
+
+test("absolute path with .. resolving inside the workspace opens the diff", async () => {
+  const ws = tempWorkspace();
+  mkdirSync(join(ws.dir, "sub"));
+  const path = join(ws.dir, "a.kt");
+  writeFileSync(path, "foo");
+  let captured: any = null;
+  const srv = await makeServer((m, sock) => { if (m.method === "openDiff") { captured = m.params; reply(sock, m.id, ["FILE_SAVED", m.params.new_file_contents]); } });
+  const client = await connectedClient(srv.port);
+  const pi = fakePi();
+  try {
+    setupInterception(pi as any, client, new SettingsCache(), ws.folders);
+    await pi.fire("tool_call", editEvent(ws.dir + "/sub/../a.kt", [{ oldText: "foo", newText: "baz" }]), { cwd: ws.dir, signal: undefined });
+    assert.ok(captured, "canonicalized inside path must engage review");
+    assert.equal(captured.old_file_path, normalizePath(path));
+  } finally {
+    client.close(); await srv.close(); ws.cleanup();
+  }
+});
