@@ -6,3 +6,4 @@ ide-plugin/.intellijPlatform/
 pi-extension/node_modules/
 pi-extension/dist/
 *.log
+.superpowers/
