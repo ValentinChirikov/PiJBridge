@@ -41,7 +41,9 @@ pi process ── pijbridge extension
 ```bash
 cd ide-plugin
 ./gradlew buildPlugin          # zip in build/distributions/
-./gradlew runLocalIde          # sandbox against a local IntelliJ IDEA install
+./gradlew runLocalIde -Ppijbridge.idePath="C:/Program Files/JetBrains/IntelliJ IDEA 2025.3.4"
+                               # sandbox against a local IDE; the path can also live in
+                               # ~/.gradle/gradle.properties (pijbridge.idePath=...) or PIJBRIDGE_IDE_PATH
 ```
 
 Install the zip via *Settings › Plugins › ⚙ › Install Plugin from Disk…*. Requires IntelliJ

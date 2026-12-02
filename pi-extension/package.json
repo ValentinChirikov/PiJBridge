@@ -12,7 +12,7 @@
     "check": "tsc --noEmit"
   },
   "devDependencies": {
-    "@earendil-works/pi-coding-agent": "file:C:/Users/Valentin/.pi/agent/install/releases/1.7.0/node_modules/@earendil-works/pi-coding-agent",
+    "@earendil-works/pi-coding-agent": "1.7.0",
     "@types/node": "^22.10.0",
     "@types/ws": "^8.5.13",
     "typebox": "1.3.27",

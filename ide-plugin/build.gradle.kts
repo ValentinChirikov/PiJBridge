@@ -1,3 +1,4 @@
+import java.io.File
 import org.jetbrains.intellij.platform.gradle.IntelliJPlatformType
 import org.jetbrains.intellij.platform.gradle.TestFrameworkType
 
@@ -76,7 +77,11 @@ intellijPlatform {
 intellijPlatformTesting {
     runIde {
         register("runLocalIde") {
-            localPath.set(file("C:/Program Files/JetBrains/IntelliJ IDEA 2025.3.4"))
+            // Machine-specific path lives outside the repo (tofix #27): set pijbridge.idePath in
+            // an ignored gradle.properties (or ~/.gradle/gradle.properties), or PIJBRIDGE_IDE_PATH.
+            val idePath = providers.gradleProperty("pijbridge.idePath")
+                .orElse(providers.environmentVariable("PIJBRIDGE_IDE_PATH"))
+            localPath.set(project.layout.dir(idePath.map { File(it) }))
         }
     }
 }
@@ -86,6 +91,18 @@ tasks {
     // local 2025.3 IDE (build 253) -> ClassNotFoundException: AgentPremain at premain.
     // Drop the -javaagent entirely; it is only a coroutine-debugging aid.
     withType<org.jetbrains.intellij.platform.gradle.tasks.RunIdeTask>().configureEach {
+        if (name == "runLocalIde") {
+            doFirst {
+                val idePath = providers.gradleProperty("pijbridge.idePath")
+                    .orElse(providers.environmentVariable("PIJBRIDGE_IDE_PATH"))
+                if (!idePath.isPresent) {
+                    throw GradleException(
+                        "runLocalIde needs a local IDE path: set -Ppijbridge.idePath=<dir> " +
+                        "(or pijbridge.idePath in ~/.gradle/gradle.properties, or the PIJBRIDGE_IDE_PATH env var)."
+                    )
+                }
+            }
+        }
         coroutinesJavaAgentFile.set(null as java.io.File?)
         coroutinesJavaAgentFile.convention(null as org.gradle.api.file.RegularFile?)
     }
