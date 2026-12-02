@@ -7,13 +7,16 @@ object PathUtil {
     private val DRIVE = Regex("^[A-Za-z]:/")
     private val ABSOLUTE = Regex("^([A-Za-z]:/|/)")
 
-    /** Backslashes → forward slashes, lowercase drive letter, drop trailing separator. */
+    private fun isRoot(p: String): Boolean = p == "/" || Regex("^[A-Za-z]:/$").containsMatchIn(p)
+
+    /** Backslashes → forward slashes, lowercase drive letter, drop trailing separator.
+     * Root separators are preserved ("c:/", "/") so drive-root projects stay absolute (tofix #23). */
     fun normalize(path: String): String {
         var p = path.replace('\\', '/')
         if (DRIVE.containsMatchIn(p)) {
             p = p[0].lowercaseChar() + p.substring(1)
         }
-        while (p.length > 1 && p.endsWith("/")) p = p.dropLast(1)
+        while (p.length > 1 && p.endsWith("/") && !isRoot(p)) p = p.dropLast(1)
         return p
     }
 
@@ -28,7 +31,9 @@ object PathUtil {
         for (folder in folders) {
             val dir = fold(normalize(folder))
             if (!ABSOLUTE.containsMatchIn(dir)) continue
-            if (f.length > dir.length + 1 && f.startsWith(dir) && f[dir.length] == '/') return true
+            if (dir.endsWith("/")) {
+                if (f.length > dir.length && f.startsWith(dir)) return true // root folder
+            } else if (f.length > dir.length + 1 && f.startsWith(dir) && f[dir.length] == '/') return true
         }
         return false
     }

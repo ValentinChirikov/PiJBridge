@@ -28,6 +28,19 @@ class PiFilePathFilter(private val project: Project) : Filter {
                 if ("://" in path) return@mapNotNull null
                 PathMatch(path, m.groupValues[2].toIntOrNull(), m.groupValues[3].toIntOrNull(), m.range.first, m.range.last + 1)
             }.toList()
+
+        /** Resolve to an absolute, system-independent path for VFS lookup (tofix #18):
+         * Windows Path.toString() yields backslashes, which findFileByPathIfCached rejects. */
+        fun resolve(path: String, projectDir: Path?): String? {
+            val p = path.replace('\\', '/')
+            val isAbsolute = p.startsWith("/") || Regex("^[A-Za-z]:/").containsMatchIn(p)
+            return try {
+                val resolved = if (isAbsolute) p else projectDir?.resolve(p)?.toString() ?: return null
+                com.intellij.openapi.util.io.FileUtil.toSystemIndependentName(resolved)
+            } catch (e: InvalidPathException) {
+                null
+            }
+        }
     }
 
     override fun applyFilter(line: String, entireLength: Int): Filter.Result? {
@@ -35,7 +48,7 @@ class PiFilePathFilter(private val project: Project) : Filter {
         val projectDir = project.basePath?.let { Path.of(it) }
         val fs = LocalFileSystem.getInstance()
         val items = findMatches(line).mapNotNull { match ->
-            val abs = resolve(match.path, projectDir) ?: return@mapNotNull null
+            val abs = Companion.resolve(match.path, projectDir) ?: return@mapNotNull null
             // Cache-only lookup (as the original): a synchronous VFS refresh here would run
             // on the EDT for every console line and could freeze the UI.
             val vf = fs.findFileByPathIfCached(abs)
@@ -45,13 +58,4 @@ class PiFilePathFilter(private val project: Project) : Filter {
         return if (items.isEmpty()) null else Filter.Result(items)
     }
 
-    private fun resolve(path: String, projectDir: Path?): String? {
-        val p = path.replace('\\', '/')
-        val isAbsolute = p.startsWith("/") || Regex("^[A-Za-z]:/").containsMatchIn(p)
-        return try {
-            if (isAbsolute) p else projectDir?.resolve(p)?.toString()
-        } catch (e: InvalidPathException) {
-            null
-        }
-    }
 }

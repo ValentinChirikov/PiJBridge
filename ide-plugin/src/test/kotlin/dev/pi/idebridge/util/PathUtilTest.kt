@@ -45,3 +45,23 @@ class PathUtilTest {
         assertTrue(PathUtil.isInside("f:/DevCloud/X/sub/deep/a.kt", listOf("f:/DevCloud/X")))
     }
 }
+// ---- tofix #23: drive-root workspaces ----
+
+class PathUtilRootTest {
+
+    @org.junit.jupiter.api.Test
+    fun `normalize preserves drive roots and posix root`() {
+        org.junit.jupiter.api.Assertions.assertEquals("c:/", PathUtil.normalize("C:\\"))
+        org.junit.jupiter.api.Assertions.assertEquals("c:/", PathUtil.normalize("C:/"))
+        org.junit.jupiter.api.Assertions.assertEquals("/", PathUtil.normalize("/"))
+    }
+
+    @org.junit.jupiter.api.Test
+    fun `isInside handles root folders`() {
+        org.junit.jupiter.api.Assertions.assertTrue(PathUtil.isInside("c:/x.txt", listOf("c:/")))
+        org.junit.jupiter.api.Assertions.assertTrue(PathUtil.isInside("c:/sub/x.txt", listOf("C:\\")))
+        org.junit.jupiter.api.Assertions.assertTrue(PathUtil.isInside("/x.txt", listOf("/")))
+        org.junit.jupiter.api.Assertions.assertFalse(PathUtil.isInside("c:/", listOf("c:/")))
+        org.junit.jupiter.api.Assertions.assertFalse(PathUtil.isInside("d:/x.txt", listOf("c:/")))
+    }
+}

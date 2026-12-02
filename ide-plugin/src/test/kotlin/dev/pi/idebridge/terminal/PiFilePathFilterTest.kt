@@ -62,3 +62,25 @@ class PiFilePathFilterTest {
         assertEquals("src/Main.kt:12", line.substring(m[0].start, m[0].end))
     }
 }
+// ---- tofix #18: VFS lookup needs system-independent separators ----
+
+class PiFilePathFilterResolveTest {
+
+    @org.junit.jupiter.api.Test
+    fun `relative resolution yields forward slashes for VFS lookup`() {
+        val resolved = PiFilePathFilter.resolve("src/Main.kt", java.nio.file.Path.of("F:\\proj"))
+        org.junit.jupiter.api.Assertions.assertEquals("F:/proj/src/Main.kt", resolved)
+    }
+
+    @org.junit.jupiter.api.Test
+    fun `absolute paths keep forward slashes`() {
+        org.junit.jupiter.api.Assertions.assertEquals("F:/proj/src/Main.kt",
+            PiFilePathFilter.resolve("F:\\proj\\src\\Main.kt", null))
+        org.junit.jupiter.api.Assertions.assertEquals("/home/p/a.kt", PiFilePathFilter.resolve("/home/p/a.kt", null))
+    }
+
+    @org.junit.jupiter.api.Test
+    fun `relative path without project dir is unresolved`() {
+        org.junit.jupiter.api.Assertions.assertNull(PiFilePathFilter.resolve("src/Main.kt", null))
+    }
+}
