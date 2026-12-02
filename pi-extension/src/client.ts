@@ -26,11 +26,13 @@ export class BridgeClient {
   private backoff: number;
   private readonly baseBackoff: number;
   private readonly info: IdeInfo;
+  private readonly requestTimeoutMs: number;
 
-  constructor(info: IdeInfo, opts: { backoffMs?: number } = {}) {
+  constructor(info: IdeInfo, opts: { backoffMs?: number; requestTimeoutMs?: number } = {}) {
     this.info = info;
     this.baseBackoff = opts.backoffMs ?? 1000;
     this.backoff = this.baseBackoff;
+    this.requestTimeoutMs = opts.requestTimeoutMs ?? 30_000;
   }
 
   get state(): BridgeState {
@@ -57,11 +59,21 @@ export class BridgeClient {
         reject(new Error("IDE bridge not connected — is the IDE still open?"));
         return;
       }
+      // Pre-aborted: reject before allocating an id or sending anything (tofix #20).
+      if (signal?.aborted) {
+        const err = new Error("Aborted");
+        err.name = "AbortError";
+        reject(err);
+        return;
+      }
       const id = this.nextId++;
       const ws = this.ws;
       let onAbort: (() => void) | null = null;
+      let timer: ReturnType<typeof setTimeout> | null = null;
+      let sent = false;
       const cleanup = () => {
         if (signal && onAbort) signal.removeEventListener("abort", onAbort);
+        if (timer) { clearTimeout(timer); timer = null; }
       };
       const entry: Pending = {
         id,
@@ -75,20 +87,31 @@ export class BridgeClient {
         if (!this.pending.has(id)) return;
         this.pending.delete(id);
         cleanup();
-        try {
-          ws.send(JSON.stringify({ jsonrpc: "2.0", method: "diff_cancel", params: { id } }));
-        } catch { /* socket already gone */ }
+        // diff_cancel only for an actually transmitted openDiff (tofix #20).
+        if (method === "openDiff" && sent) {
+          try {
+            ws.send(JSON.stringify({ jsonrpc: "2.0", method: "diff_cancel", params: { id } }));
+          } catch { /* socket already gone */ }
+        }
         const err = new Error("Aborted");
         err.name = "AbortError";
         reject(err);
       };
-      if (signal) {
-        if (signal.aborted) { onAbort(); return; }
-        signal.addEventListener("abort", onAbort, { once: true });
+      if (signal) signal.addEventListener("abort", onAbort, { once: true });
+
+      // Deadline for non-interactive methods; openDiff waits on the human (tofix #11).
+      if (method !== "openDiff" && this.requestTimeoutMs > 0) {
+        timer = setTimeout(() => {
+          if (!this.pending.has(id)) return;
+          this.pending.delete(id);
+          cleanup();
+          reject(new Error(`IDE bridge request timed out: ${method}`));
+        }, this.requestTimeoutMs);
       }
 
       try {
         ws.send(JSON.stringify({ jsonrpc: "2.0", id, method, params }));
+        sent = true;
       } catch (e) {
         this.pending.delete(id);
         cleanup();

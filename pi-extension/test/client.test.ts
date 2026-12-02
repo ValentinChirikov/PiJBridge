@@ -155,3 +155,103 @@ test("wrong-token close 1008 leaves state disconnected without throwing", async 
     client.close(); await srv.close();
   }
 });
+// ---- Task 5: deadlines + abort policy (tofix #11, #20) ----
+
+test("silent server: request times out, pending cleaned, next request works", async () => {
+  let n = 0;
+  const srv = await makeServer((ws, _url) => {
+    ws.on("message", (d) => {
+      const m = JSON.parse(String(d));
+      if (m.id === undefined) return;
+      n++;
+      if (n > 1) send(ws, { jsonrpc: "2.0", id: m.id, result: { ok: true } });
+    });
+  });
+  const client = new BridgeClient(info(srv.port), { backoffMs: 20, requestTimeoutMs: 60 });
+  try {
+    client.connect();
+    await waitForState(client, "connected");
+    const guard = new Promise((_r, rej) => setTimeout(() => rej(new Error("guard: request never settled")), 500));
+    await assert.rejects(Promise.race([client.request("openFile", { filePath: "a" }), guard]), /timed out/);
+    const res = await client.request("openFile", { filePath: "b" });
+    assert.deepEqual(res, { ok: true });
+  } finally {
+    client.close(); await srv.close();
+  }
+});
+
+test("openDiff is interactive: no deadline applied", async () => {
+  const srv = await makeServer((ws) => {
+    ws.on("message", (d) => {
+      const m = JSON.parse(String(d));
+      if (m.id !== undefined) setTimeout(() => send(ws, { jsonrpc: "2.0", id: m.id, result: { content: [] } }), 120);
+    });
+  });
+  const client = new BridgeClient(info(srv.port), { backoffMs: 20, requestTimeoutMs: 40 });
+  try {
+    client.connect();
+    await waitForState(client, "connected");
+    const res = await client.request("openDiff", {});
+    assert.deepEqual(res, { content: [] });
+  } finally {
+    client.close(); await srv.close();
+  }
+});
+
+test("aborting a non-diff request sends NO diff_cancel", async () => {
+  const frames: any[] = [];
+  const srv = await makeServer((ws) => { ws.on("message", (d) => frames.push(JSON.parse(String(d)))); });
+  const client = new BridgeClient(info(srv.port), { backoffMs: 20 });
+  try {
+    client.connect();
+    await waitForState(client, "connected");
+    const ac = new AbortController();
+    const p = client.request("openFile", { filePath: "a" }, ac.signal);
+    await new Promise((r) => setTimeout(r, 30)); // let the request frame arrive
+    ac.abort();
+    await assert.rejects(p, (e: any) => e.name === "AbortError");
+    await new Promise((r) => setTimeout(r, 30));
+    assert.equal(frames.filter((f) => f.method === "diff_cancel").length, 0);
+  } finally {
+    client.close(); await srv.close();
+  }
+});
+
+test("aborting a transmitted openDiff DOES send diff_cancel with its id", async () => {
+  const frames: any[] = [];
+  const srv = await makeServer((ws) => { ws.on("message", (d) => frames.push(JSON.parse(String(d)))); });
+  const client = new BridgeClient(info(srv.port), { backoffMs: 20 });
+  try {
+    client.connect();
+    await waitForState(client, "connected");
+    const ac = new AbortController();
+    const p = client.request("openDiff", {}, ac.signal);
+    await new Promise((r) => setTimeout(r, 30));
+    ac.abort();
+    await assert.rejects(p, (e: any) => e.name === "AbortError");
+    await new Promise((r) => setTimeout(r, 30));
+    const cancels = frames.filter((f) => f.method === "diff_cancel");
+    assert.equal(cancels.length, 1);
+    const req = frames.find((f) => f.method === "openDiff");
+    assert.equal(cancels[0].params.id, req.id);
+  } finally {
+    client.close(); await srv.close();
+  }
+});
+
+test("pre-aborted signal rejects without allocating or sending anything", async () => {
+  const frames: any[] = [];
+  const srv = await makeServer((ws) => { ws.on("message", (d) => frames.push(JSON.parse(String(d)))); });
+  const client = new BridgeClient(info(srv.port), { backoffMs: 20 });
+  try {
+    client.connect();
+    await waitForState(client, "connected");
+    const ac = new AbortController();
+    ac.abort();
+    await assert.rejects(client.request("openDiff", {}, ac.signal), (e: any) => e.name === "AbortError");
+    await new Promise((r) => setTimeout(r, 30));
+    assert.equal(frames.filter((f) => f.method === "openDiff" || f.method === "diff_cancel").length, 0);
+  } finally {
+    client.close(); await srv.close();
+  }
+});
