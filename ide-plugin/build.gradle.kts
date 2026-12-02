@@ -43,6 +43,7 @@ dependencies {
         create(IntelliJPlatformType.IntellijIdeaCommunity, "2024.2.5")
         bundledPlugin("org.jetbrains.plugins.terminal")
         testFramework(TestFrameworkType.Platform)
+        pluginVerifier()
     }
 
     implementation("io.ktor:ktor-server-cio:3.0.2")
@@ -88,6 +89,15 @@ intellijPlatform {
         ideaVersion {
             sinceBuild = "242"
             untilBuild = provider { null }
+        }
+    }
+    pluginVerification {
+        ides {
+            // Verify against the since-build floor; add the local IDE when configured.
+            ide(IntelliJPlatformType.IntellijIdeaCommunity, "2024.2.5")
+            val idePath = providers.gradleProperty("pijbridge.idePath")
+                .orElse(providers.environmentVariable("PIJBRIDGE_IDE_PATH"))
+            if (idePath.isPresent) local(File(idePath.get()))
         }
     }
 }
