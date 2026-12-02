@@ -7,3 +7,5 @@ pi-extension/node_modules/
 pi-extension/dist/
 *.log
 .superpowers/
+docs/
+tofix.md
