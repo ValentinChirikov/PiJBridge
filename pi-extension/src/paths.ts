@@ -74,6 +74,11 @@ function fold(p: string): string {
   return isWindows ? p.toLowerCase() : p;
 }
 
+/** Case-folded comparison key for per-file maps (Windows paths are case-insensitive). */
+export function pathKey(p: string): string {
+  return fold(p);
+}
+
 export function isInsideWorkspace(file: string, folders: string[]): boolean {
   const f = fold(normalizePath(file));
   if (!ABSOLUTE.test(f)) return false;

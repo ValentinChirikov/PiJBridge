@@ -635,3 +635,45 @@ test("@-prefixed relative edit engages review against the real target", async ()
     client.close(); await srv.close(); ws.cleanup();
   }
 });
+
+// ---- Review I1: projection must not leak past an aborted batch or session ----
+
+test("agent_end clears projections for approved-but-never-executed calls", async () => {
+  const ws = tempWorkspace();
+  const path = join(ws.dir, "a.kt");
+  writeFileSync(path, "one\ntwo");
+  const captured: any[] = [];
+  const srv = await makeServer((m, sock) => { if (m.method === "openDiff") { captured.push(m.params); reply(sock, m.id, ["FILE_SAVED", m.params.new_file_contents]); } });
+  const client = await connectedClient(srv.port);
+  const pi = fakePi();
+  try {
+    setupInterception(pi as any, client, new SettingsCache(), ws.folders);
+    // Approve an edit, but the batch aborts before pi executes it: no tool_result ever fires.
+    await pi.fire("tool_call", editEvent(path, [{ oldText: "one", newText: "ONE" }]), { signal: undefined });
+    await pi.fire("agent_end", { messages: [] }, {});
+    // Next turn: disk is authoritative again — preview must NOT contain the phantom ONE.
+    await pi.fire("tool_call", editEvent(path, [{ oldText: "two", newText: "TWO" }]), { signal: undefined });
+    assert.equal(captured[1].new_file_contents, "one\nTWO", "projection must not survive agent_end");
+  } finally {
+    client.close(); await srv.close(); ws.cleanup();
+  }
+});
+
+test("session_start clears stale projections", async () => {
+  const ws = tempWorkspace();
+  const path = join(ws.dir, "a.kt");
+  writeFileSync(path, "one\ntwo");
+  const captured: any[] = [];
+  const srv = await makeServer((m, sock) => { if (m.method === "openDiff") { captured.push(m.params); reply(sock, m.id, ["FILE_SAVED", m.params.new_file_contents]); } });
+  const client = await connectedClient(srv.port);
+  const pi = fakePi();
+  try {
+    setupInterception(pi as any, client, new SettingsCache(), ws.folders);
+    await pi.fire("tool_call", editEvent(path, [{ oldText: "one", newText: "ONE" }]), { signal: undefined });
+    await pi.fire("session_start", {}, { ui: {} });
+    await pi.fire("tool_call", editEvent(path, [{ oldText: "two", newText: "TWO" }]), { signal: undefined });
+    assert.equal(captured[1].new_file_contents, "one\nTWO");
+  } finally {
+    client.close(); await srv.close(); ws.cleanup();
+  }
+});

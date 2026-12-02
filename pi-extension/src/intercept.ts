@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { isToolCallEventType, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import type { BridgeClient } from "./client.ts";
 import type { SettingsCache } from "./settings.ts";
-import { resolvePath, isInsideWorkspace, workspaceRelative } from "./paths.ts";
+import { resolvePath, isInsideWorkspace, workspaceRelative, pathKey } from "./paths.ts";
 import { PermissionGate, versionHasAutoApprove } from "./permissions.ts";
 import { previewEdits } from "./edit-match.ts";
 
@@ -52,8 +52,12 @@ export function setupInterception(
 
   pi.on("tool_result", async (event: any, ctx: any) => {
     if (event?.toolName !== "write" && event?.toolName !== "edit") return;
-    projected.delete(resolvePath(event.input?.path ?? "", ctx?.cwd ?? process.cwd()));
+    projected.delete(pathKey(resolvePath(event.input?.path ?? "", ctx?.cwd ?? process.cwd())));
   });
+  // Blocked/aborted calls never fire tool_result (pi emits immediate results), so an
+  // approved projection could leak past an aborted batch — clear at run/session end.
+  pi.on("agent_end", async () => { projected.clear(); });
+  pi.on("session_start", async () => { projected.clear(); fileLocks.clear(); });
 
   // Defer to pi-permission-system when it is present and auto-approve covers own
   // asks (option A): it adjudicates edit/write itself, so no IDE diff is opened.
@@ -78,14 +82,16 @@ export function setupInterception(
     const path = resolvePath((event.input as any).path, ctx?.cwd ?? process.cwd());
     if (!isInsideWorkspace(path, workspaceFolders)) return;
 
-    const prev = fileLocks.get(path) ?? Promise.resolve();
+    const key = pathKey(path);
+    const prev = fileLocks.get(key) ?? Promise.resolve();
     const task = prev.then(() => interceptOne(event, ctx, isWrite, path));
-    fileLocks.set(path, task.catch(() => {}));
+    fileLocks.set(key, task.catch(() => {}));
     return task;
   });
 
   async function interceptOne(event: any, ctx: any, isWrite: boolean, path: string): Promise<any> {
-    let base = projected.get(path);
+    const key = pathKey(path);
+    let base = projected.get(key);
     if (base === undefined) {
       let diskContent: string;
       if (existsSync(path)) {
@@ -119,7 +125,7 @@ export function setupInterception(
       const texts: string[] = (result.content ?? []).map((c: any) => c.text);
       if (texts[0] === "FILE_SAVED") {
         const finalText = toLF(texts[1] ?? "");
-        projected.set(path, finalText); // next same-file preview builds on this
+        projected.set(key, finalText); // next same-file preview builds on this
         if (finalText !== proposed) {
           if (isWrite) event.input.content = finalText;
           else event.input.edits = [{ oldText: base, newText: finalText }];
