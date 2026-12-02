@@ -66,7 +66,23 @@ object DiffTools {
     private val pending = ConcurrentHashMap<String, Pending>()
     // diff_cancel can arrive before openDiff registers (requests are dispatched async,
     // notifications sync). Tombstones let a late registration notice it was already cancelled.
-    private val tombstones = ConcurrentHashMap.newKeySet<String>()
+    // Bounded: TTL-expired on access and purged per client on disconnect (tofix #21).
+    internal class Tombstones(
+        private val ttlMs: Long = 60_000,
+        private val clock: () -> Long = System::currentTimeMillis,
+    ) {
+        private val map = ConcurrentHashMap<String, Long>()
+        fun add(key: String) { purge(); map[key] = clock() }
+        fun consume(key: String): Boolean { purge(); return map.remove(key) != null }
+        fun purgeClient(prefix: String) { map.keys.removeIf { it.startsWith(prefix) } }
+        fun size(): Int = map.size
+        private fun purge() {
+            val now = clock()
+            map.entries.removeIf { now - it.value > ttlMs }
+        }
+    }
+
+    private val tombstones = Tombstones()
     private val lock = Any()
 
     fun register(reg: MutableMap<String, ToolHandler>, project: Project) {
@@ -92,6 +108,7 @@ object DiffTools {
     /** Client disconnected: close its orphan diff tabs and abandon its pending requests. */
     fun cancelClient(client: BridgeServer.Client) {
         val entries = synchronized(lock) {
+            tombstones.purgeClient("${client.id}:")
             pending.keys.filter { it.startsWith("${client.id}:") }.mapNotNull { pending.remove(it) }
         }
         for (entry in entries) {
@@ -120,35 +137,44 @@ object DiffTools {
         val job = currentCoroutineContext()[Job]!!
         val originalFile = IdeUtil.resolveFile(project, oldPath)
 
-        val chain = withContext(Dispatchers.EDT) {
-            buildDiff(project, oldPath, newContents, tabName, originalFile, writeOnApply, result, applied)
-        }
-        val entry = Pending(project, chain, job, result, applied)
         val k = key(clientId, requestId)
-        val cancelledEarly = synchronized(lock) {
-            if (tombstones.remove(k)) true else { pending[k] = entry; false }
-        }
-        if (cancelledEarly) {
-            applied.set(true)
-            throw CancellationException("diff_cancel arrived before openDiff registered")
-        }
-
-        // Manual tab close without Apply/Reject => DIFF_REJECTED.
+        // One idempotent cleanup region covers registration, subscription, display and
+        // await — failure or cancellation at ANY point leaves no registry/bus leak (tofix #9).
         val connection = project.messageBus.connect()
-        connection.subscribe(FileEditorManagerListener.FILE_EDITOR_MANAGER, object : FileEditorManagerListener {
-            override fun fileClosed(source: FileEditorManager, file: VirtualFile) {
-                if (isChain(file, chain) && applied.compareAndSet(false, true)) {
-                    result.complete(ToolResult.text("DIFF_REJECTED"))
-                }
+        var chain: SimpleDiffRequestChain? = null
+        try {
+            chain = withContext(Dispatchers.EDT) {
+                buildDiff(project, oldPath, newContents, tabName, originalFile, writeOnApply, result, applied)
             }
-        })
+            val entry = Pending(project, chain, job, result, applied)
+            val cancelledEarly = synchronized(lock) {
+                if (tombstones.consume(k)) true else { pending[k] = entry; false }
+            }
+            if (cancelledEarly) {
+                applied.set(true)
+                throw CancellationException("diff_cancel arrived before openDiff registered")
+            }
 
-        withContext(Dispatchers.EDT) {
-            DiffManagerEx.getInstance().showDiffBuiltin(project, chain, DiffDialogHints.DEFAULT)
-        }
+            // Manual tab close without Apply/Reject => DIFF_REJECTED.
+            connection.subscribe(FileEditorManagerListener.FILE_EDITOR_MANAGER, object : FileEditorManagerListener {
+                override fun fileClosed(source: FileEditorManager, file: VirtualFile) {
+                    if (isChain(file, chain!!) && applied.compareAndSet(false, true)) {
+                        result.complete(ToolResult.text("DIFF_REJECTED"))
+                    }
+                }
+            })
 
-        return try {
-            result.await()
+            withContext(Dispatchers.EDT) {
+                DiffManagerEx.getInstance().showDiffBuiltin(project, chain!!, DiffDialogHints.DEFAULT)
+            }
+
+            return result.await()
+        } catch (e: CancellationException) {
+            chain?.let { closeTab(project, it) }
+            throw e
+        } catch (e: Exception) {
+            chain?.let { closeTab(project, it) }
+            throw e
         } finally {
             pending.remove(k)
             connection.disconnect()

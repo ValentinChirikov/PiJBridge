@@ -17,6 +17,9 @@ import io.ktor.websocket.close
 import io.ktor.websocket.readText
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -96,19 +99,25 @@ class BridgeServer(
         val client = Client(idGen.incrementAndGet(), null)
         client.session = session
         clientsMap[client.id] = client
+        // Per-client child scope: requests die with their client (tofix #9), and the
+        // whole subtree dies with the service scope on dispose.
+        val clientScope = CoroutineScope(SupervisorJob(scope.coroutineContext[Job]) + kotlinx.coroutines.Dispatchers.Default)
         onConnected(client)
         try {
             for (frame in session.incoming) {
                 if (frame !is Frame.Text) continue
                 when (val parsed = JsonRpc.parse(frame.readText())) {
-                    is Parsed.Request -> scope.launch { dispatch(client, parsed) }
+                    is Parsed.Request -> clientScope.launch { dispatch(client, parsed) }
                     is Parsed.Notification -> notifications(parsed.method, parsed.params, client)
                     is Parsed.Invalid -> Unit // ignore malformed frames
                 }
             }
         } finally {
             clientsMap.remove(client.id)
+            // Close orphan tabs / abandon pending BEFORE cancelling the scope, so
+            // DiffTools.cancelClient still sees the registered entries.
             onDisconnected(client)
+            clientScope.cancel()
         }
     }
 
