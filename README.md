@@ -94,3 +94,7 @@ The author of PiJBridge is in no way affiliated with, related to, or endorsed by
 authors of any third-party packages suggested by this plugin (including
 `@gotgenes/pi-permission-system`). Install suggestions are provided for convenience only;
 review any package before installing it.
+
+## License
+
+[MIT](LICENSE) © 2026 Valiantsin Chyrykau
