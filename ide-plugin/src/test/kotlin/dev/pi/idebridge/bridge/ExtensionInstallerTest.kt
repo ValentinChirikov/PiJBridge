@@ -11,7 +11,7 @@ class ExtensionInstallerTest {
 
     @TempDir lateinit var tmp: File
 
-    private fun bundle(indexContent: String, pkg: String = "{\"name\":\"pi-ide\"}"): BundledExtension =
+    private fun bundle(indexContent: String, pkg: String = "{\"name\":\"pi-ide\",\"version\":\"0.1.0\"}"): BundledExtension =
         BundledExtension(mapOf("src/index.ts" to indexContent.toByteArray(), "package.json" to pkg.toByteArray()))
 
     private fun target() = File(tmp, "extensions/pi-ide")
@@ -67,5 +67,55 @@ class ExtensionInstallerTest {
         val b = mapOf("package.json" to "y".toByteArray(), "src/index.ts" to "x".toByteArray())
         assertEquals(ExtensionInstaller.contentHash(a), ExtensionInstaller.contentHash(b))
         assertNotEquals(ExtensionInstaller.contentHash(a), ExtensionInstaller.contentHash(mapOf("src/index.ts" to "z".toByteArray(), "package.json" to "y".toByteArray())))
+    }
+
+    @Test
+    fun `status of absent install reports not installed and needs update`() {
+        val st = ExtensionInstaller.status(target(), bundle("v1"))
+        assertEquals(false, st.installed)
+        assertEquals(false, st.upToDate)
+        assertEquals(true, st.needsUpdate)
+        assertEquals("0.1.0", st.bundledVersion)
+        assertEquals(false, st.hasLocalEdits)
+    }
+
+    @Test
+    fun `status of current install is up to date with version`() {
+        val t = target()
+        ExtensionInstaller.installOrUpdate(t, bundle("v1"))
+        val st = ExtensionInstaller.status(t, bundle("v1"))
+        assertEquals(true, st.installed)
+        assertEquals(true, st.upToDate)
+        assertEquals(false, st.needsUpdate)
+        assertEquals("0.1.0", st.installedVersion)
+    }
+
+    @Test
+    fun `status flags update available when bundle changed`() {
+        val t = target()
+        ExtensionInstaller.installOrUpdate(t, bundle("v1"))
+        val st = ExtensionInstaller.status(t, bundle("v2"))
+        assertEquals(false, st.upToDate)
+        assertEquals(true, st.needsUpdate)
+        assertEquals(false, st.hasLocalEdits)
+    }
+
+    @Test
+    fun `status flags local edits`() {
+        val t = target()
+        ExtensionInstaller.installOrUpdate(t, bundle("v1"))
+        File(t, "src/index.ts").writeText("edited")
+        val st = ExtensionInstaller.status(t, bundle("v2"))
+        assertEquals(true, st.hasLocalEdits)
+        assertEquals(false, st.upToDate)
+    }
+
+    @Test
+    fun `force update overwrites local edits`() {
+        val t = target()
+        ExtensionInstaller.installOrUpdate(t, bundle("v1"))
+        File(t, "src/index.ts").writeText("edited")
+        assertEquals(InstallOutcome.UPDATED, ExtensionInstaller.installOrUpdate(t, bundle("v2"), force = true))
+        assertEquals("v2", File(t, "src/index.ts").readText())
     }
 }

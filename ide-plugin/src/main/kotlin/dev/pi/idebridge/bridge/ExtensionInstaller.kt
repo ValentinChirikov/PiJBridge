@@ -8,6 +8,17 @@ data class BundledExtension(val files: Map<String, ByteArray>)
 
 enum class InstallOutcome { INSTALLED, UPDATED, UP_TO_DATE, SKIPPED_LOCAL_EDITS }
 
+/** Snapshot of the installed extension vs the bundled one (for startup prompt + settings panel). */
+data class ExtensionStatus(
+    val installed: Boolean,
+    val installedVersion: String?,
+    val bundledVersion: String,
+    val upToDate: Boolean,
+    val hasLocalEdits: Boolean,
+) {
+    val needsUpdate: Boolean get() = !upToDate
+}
+
 /**
  * Installs/updates the bundled pi extension into pi's extensions dir. Hash-stamped so a
  * changed bundle updates an untouched install but never clobbers the user's local edits.
@@ -34,7 +45,7 @@ object ExtensionInstaller {
         return md.digest().joinToString("") { "%02x".format(it) }
     }
 
-    fun installOrUpdate(target: File, bundled: BundledExtension): InstallOutcome {
+    fun installOrUpdate(target: File, bundled: BundledExtension, force: Boolean = false): InstallOutcome {
         val bundledHash = contentHash(bundled.files)
         val stampFile = File(target, STAMP)
         val stamp = if (stampFile.exists()) stampFile.readText().trim() else null
@@ -47,7 +58,7 @@ object ExtensionInstaller {
             val f = File(target, rel)
             if (f.exists()) f.readBytes() else ByteArray(0)
         }
-        if (contentHash(installed) != stamp) return InstallOutcome.SKIPPED_LOCAL_EDITS
+        if (contentHash(installed) != stamp && !force) return InstallOutcome.SKIPPED_LOCAL_EDITS
         write(target, bundled, bundledHash)
         return InstallOutcome.UPDATED
     }
@@ -61,8 +72,7 @@ object ExtensionInstaller {
         File(target, STAMP).writeText(hash)
     }
 
-    /** Read the bundled extension from plugin classpath resources (manifest-driven). */
-    fun fromClasspath(): BundledExtension? {
+    /** Read the bundled extension from plugin classpath resources (manifest-driven). */    fun fromClasspath(): BundledExtension? {
         val manifest = readResource("$RESOURCE_ROOT/manifest.txt") ?: return null
         val files = LinkedHashMap<String, ByteArray>()
         for (rel in manifest.toString(Charsets.UTF_8).lines().map { it.trim() }.filter { it.isNotEmpty() }) {
@@ -74,4 +84,32 @@ object ExtensionInstaller {
 
     private fun readResource(path: String): ByteArray? =
         ExtensionInstaller::class.java.getResourceAsStream(path)?.use { it.readBytes() }
+
+    /** Compare installed state against the bundle without writing anything. */
+    fun status(target: File, bundled: BundledExtension): ExtensionStatus {
+        val bundledVersion = versionOf(bundled.files["package.json"])
+        val bundledHash = contentHash(bundled.files)
+        val stampFile = File(target, STAMP)
+        if (!stampFile.exists()) {
+            return ExtensionStatus(false, null, bundledVersion, upToDate = false, hasLocalEdits = false)
+        }
+        val stamp = stampFile.readText().trim()
+        val installedVersion = versionOf(File(target, "package.json").takeIf { it.exists() }?.readBytes())
+        val upToDate = stamp == bundledHash
+        val hasLocalEdits = if (upToDate) false else {
+            val installed = bundled.files.keys.associateWith { rel ->
+                val f = File(target, rel)
+                if (f.exists()) f.readBytes() else ByteArray(0)
+            }
+            contentHash(installed) != stamp
+        }
+        return ExtensionStatus(true, installedVersion, bundledVersion, upToDate, hasLocalEdits)
+    }
+
+    /** Parse `version` from a package.json payload; "?" when absent/unparseable. */
+    fun versionOf(packageJson: ByteArray?): String {
+        if (packageJson == null) return "?"
+        val m = Regex("\"version\"\\s*:\\s*\"([^\"]+)\"").find(packageJson.toString(Charsets.UTF_8))
+        return m?.groupValues?.get(1) ?: "?"
+    }
 }
