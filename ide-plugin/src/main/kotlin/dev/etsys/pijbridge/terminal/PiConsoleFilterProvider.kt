@@ -1,4 +1,4 @@
-package dev.pi.idebridge.terminal
+package dev.etsys.pijbridge.terminal
 
 import com.intellij.execution.filters.ConsoleFilterProvider
 import com.intellij.execution.filters.Filter

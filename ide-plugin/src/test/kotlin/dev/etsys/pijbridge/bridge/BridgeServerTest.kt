@@ -1,7 +1,7 @@
-package dev.pi.idebridge.bridge
+package dev.etsys.pijbridge.bridge
 
-import dev.pi.idebridge.rpc.ToolHandler
-import dev.pi.idebridge.rpc.ToolResult
+import dev.etsys.pijbridge.rpc.ToolHandler
+import dev.etsys.pijbridge.rpc.ToolResult
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.cio.CIO
 import io.ktor.client.plugins.websocket.WebSockets as ClientWebSockets

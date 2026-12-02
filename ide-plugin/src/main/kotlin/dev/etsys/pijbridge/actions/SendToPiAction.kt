@@ -1,12 +1,12 @@
-package dev.pi.idebridge.actions
+package dev.etsys.pijbridge.actions
 
 import com.intellij.openapi.actionSystem.ActionUpdateThread
 import com.intellij.openapi.actionSystem.AnAction
 import com.intellij.openapi.actionSystem.AnActionEvent
 import com.intellij.openapi.actionSystem.CommonDataKeys
 import com.intellij.openapi.fileEditor.FileEditorManager
-import dev.pi.idebridge.bridge.BridgeService
-import dev.pi.idebridge.icons.PiIcons
+import dev.etsys.pijbridge.bridge.BridgeService
+import dev.etsys.pijbridge.icons.PiIcons
 
 /** Ctrl+Alt+K: paste an @file#Lx-y reference for the current selection into pi. */
 class SendToPiAction : AnAction(PiIcons.SEND_TO_PI) {

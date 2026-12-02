@@ -1,4 +1,4 @@
-package dev.pi.idebridge.bridge.tools
+package dev.etsys.pijbridge.bridge.tools
 
 import com.intellij.codeInsight.daemon.DaemonCodeAnalyzer
 import com.intellij.codeInsight.daemon.impl.DaemonCodeAnalyzerEx
@@ -12,10 +12,10 @@ import com.intellij.openapi.project.Project
 import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.psi.PsiFile
 import com.intellij.psi.PsiManager
-import dev.pi.idebridge.rpc.ToolHandler
-import dev.pi.idebridge.rpc.ToolResult
-import dev.pi.idebridge.util.IdeUtil
-import dev.pi.idebridge.util.PathUtil
+import dev.etsys.pijbridge.rpc.ToolHandler
+import dev.etsys.pijbridge.rpc.ToolResult
+import dev.etsys.pijbridge.util.IdeUtil
+import dev.etsys.pijbridge.util.PathUtil
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext

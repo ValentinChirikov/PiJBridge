@@ -10,7 +10,7 @@ insert `@file#Lx-y` references with a shortcut, and click file paths in terminal
 
 | Path | What it is |
 |------|------------|
-| `ide-plugin/` | Kotlin IntelliJ plugin (`dev.pi.idebridge`). Runs a per-project Ktor WS server, tool handlers, diff viewer, terminal env injection, settings panel. |
+| `ide-plugin/` | Kotlin IntelliJ plugin (`dev.etsys.pijbridge`). Runs a per-project Ktor WS server, tool handlers, diff viewer, terminal env injection, settings panel. |
 | `pi-extension/` | TypeScript pi extension (`pijbridge`). Zero runtime deps. Registers 8 tools, intercepts edit/write into IDE diff review, injects selection context. |
 | `docs/superpowers/` | Design spec, implementation plan, terminal-spike notes. |
 | `scripts/` | Node smoke/watch tooling for the bridge. |

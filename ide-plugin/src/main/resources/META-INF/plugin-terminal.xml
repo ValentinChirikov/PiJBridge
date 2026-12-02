@@ -1,5 +1,5 @@
 <idea-plugin>
     <extensions defaultExtensionNs="org.jetbrains.plugins.terminal">
-        <localTerminalCustomizer implementation="dev.pi.idebridge.terminal.PiTerminalCustomizer"/>
+        <localTerminalCustomizer implementation="dev.etsys.pijbridge.terminal.PiTerminalCustomizer"/>
     </extensions>
 </idea-plugin>

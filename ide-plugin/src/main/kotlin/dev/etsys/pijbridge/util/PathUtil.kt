@@ -1,4 +1,4 @@
-package dev.pi.idebridge.util
+package dev.etsys.pijbridge.util
 
 import com.intellij.openapi.util.SystemInfo
 

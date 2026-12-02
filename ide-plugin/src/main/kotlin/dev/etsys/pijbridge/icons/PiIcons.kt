@@ -1,4 +1,4 @@
-package dev.pi.idebridge.icons
+package dev.etsys.pijbridge.icons
 
 import com.intellij.openapi.util.IconLoader
 import javax.swing.Icon

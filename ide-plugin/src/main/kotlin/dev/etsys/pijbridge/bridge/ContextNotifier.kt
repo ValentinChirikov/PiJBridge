@@ -1,4 +1,4 @@
-package dev.pi.idebridge.bridge
+package dev.etsys.pijbridge.bridge
 
 import com.intellij.codeInsight.daemon.DaemonCodeAnalyzer
 import com.intellij.openapi.application.EDT
@@ -12,9 +12,9 @@ import com.intellij.openapi.fileEditor.FileEditorManagerListener
 import com.intellij.openapi.fileEditor.TextEditor
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.vfs.VirtualFile
-import dev.pi.idebridge.bridge.tools.DiagnosticTools
-import dev.pi.idebridge.settings.BridgeSettings
-import dev.pi.idebridge.util.PathUtil
+import dev.etsys.pijbridge.bridge.tools.DiagnosticTools
+import dev.etsys.pijbridge.settings.BridgeSettings
+import dev.etsys.pijbridge.util.PathUtil
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job

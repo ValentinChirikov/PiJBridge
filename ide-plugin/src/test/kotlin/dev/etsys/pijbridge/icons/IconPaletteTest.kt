@@ -1,4 +1,4 @@
-package dev.pi.idebridge.icons
+package dev.etsys.pijbridge.icons
 
 import com.intellij.util.SVGLoader
 import org.junit.jupiter.api.Assertions.assertTrue

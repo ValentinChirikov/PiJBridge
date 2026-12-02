@@ -1,4 +1,4 @@
-package dev.pi.idebridge.bridge
+package dev.etsys.pijbridge.bridge
 
 import com.intellij.openapi.Disposable
 import com.intellij.openapi.application.ApplicationNamesInfo
@@ -9,14 +9,14 @@ import com.intellij.openapi.module.ModuleManager
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.roots.ModuleRootManager
 import com.intellij.openapi.util.SystemInfo
-import dev.pi.idebridge.bridge.tools.DiagnosticTools
-import dev.pi.idebridge.bridge.tools.DiffTools
-import dev.pi.idebridge.bridge.tools.EditorTools
-import dev.pi.idebridge.bridge.tools.FileTools
-import dev.pi.idebridge.bridge.tools.SelectionTool
-import dev.pi.idebridge.rpc.ToolHandler
-import dev.pi.idebridge.settings.BridgeSettings
-import dev.pi.idebridge.util.PathUtil
+import dev.etsys.pijbridge.bridge.tools.DiagnosticTools
+import dev.etsys.pijbridge.bridge.tools.DiffTools
+import dev.etsys.pijbridge.bridge.tools.EditorTools
+import dev.etsys.pijbridge.bridge.tools.FileTools
+import dev.etsys.pijbridge.bridge.tools.SelectionTool
+import dev.etsys.pijbridge.rpc.ToolHandler
+import dev.etsys.pijbridge.settings.BridgeSettings
+import dev.etsys.pijbridge.util.PathUtil
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob

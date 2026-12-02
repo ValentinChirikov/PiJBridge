@@ -1,4 +1,4 @@
-package dev.pi.idebridge.bridge
+package dev.etsys.pijbridge.bridge
 
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive

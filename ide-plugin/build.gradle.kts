@@ -9,7 +9,7 @@ plugins {
     id("org.jetbrains.intellij.platform") version "2.5.0"
 }
 
-group = "dev.pi.idebridge"
+group = "dev.etsys"
 version = "0.2.3"
 
 base {
@@ -58,7 +58,7 @@ dependencies {
 
 intellijPlatform {
     pluginConfiguration {
-        id = "dev.pi.idebridge"
+        id = "dev.etsys.pijbridge"
         name = "PiJBridge"
         version = project.version.toString()
         // Keep in sync with the latest section of ../CHANGELOG.md (bundled below).

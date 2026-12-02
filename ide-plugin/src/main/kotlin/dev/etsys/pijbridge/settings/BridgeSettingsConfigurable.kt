@@ -1,4 +1,4 @@
-package dev.pi.idebridge.settings
+package dev.etsys.pijbridge.settings
 
 import com.intellij.openapi.options.SearchableConfigurable
 import com.intellij.openapi.application.ApplicationManager
@@ -13,10 +13,10 @@ import com.intellij.ui.dsl.builder.bindItem
 import com.intellij.ui.dsl.builder.bindSelected
 import com.intellij.ui.dsl.builder.bindText
 import com.intellij.ui.dsl.builder.panel
-import dev.pi.idebridge.bridge.BridgeService
-import dev.pi.idebridge.bridge.ExtensionInstaller
-import dev.pi.idebridge.bridge.PermissionSystem
-import dev.pi.idebridge.bridge.tools.SelectionTool
+import dev.etsys.pijbridge.bridge.BridgeService
+import dev.etsys.pijbridge.bridge.ExtensionInstaller
+import dev.etsys.pijbridge.bridge.PermissionSystem
+import dev.etsys.pijbridge.bridge.tools.SelectionTool
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -40,7 +40,7 @@ class BridgeSettingsConfigurable : SearchableConfigurable {
     // Extension I/O runs here, never on the EDT (tofix #17). Recreated per createComponent.
     private var uiScope: CoroutineScope? = null
 
-    override fun getId(): String = "dev.pi.idebridge.settings"
+    override fun getId(): String = "dev.etsys.pijbridge.settings"
     override fun getDisplayName(): String = "PiJBridge"
 
     override fun createComponent(): JComponent {
@@ -179,12 +179,12 @@ class BridgeSettingsConfigurable : SearchableConfigurable {
         }
     }
 
-    private fun reportMigration(result: dev.pi.idebridge.bridge.MigrationResult) {
+    private fun reportMigration(result: dev.etsys.pijbridge.bridge.MigrationResult) {
         when (result) {
-            dev.pi.idebridge.bridge.MigrationResult.BOTH_EXIST -> Messages.showMessageDialog(
+            dev.etsys.pijbridge.bridge.MigrationResult.BOTH_EXIST -> Messages.showMessageDialog(
                 "Both 'pi-ide' and 'pijbridge' extension dirs exist; pi may load both.\n" +
                 "Review and remove or disable the legacy 'pi-ide' dir manually — it was left untouched.", "PiJBridge", Messages.getWarningIcon())
-            dev.pi.idebridge.bridge.MigrationResult.RENAME_FAILED -> Messages.showMessageDialog(
+            dev.etsys.pijbridge.bridge.MigrationResult.RENAME_FAILED -> Messages.showMessageDialog(
                 "Could not rename the legacy 'pi-ide' extension dir to 'pijbridge'. Migrate it manually.", "PiJBridge", Messages.getWarningIcon())
             else -> {}
         }

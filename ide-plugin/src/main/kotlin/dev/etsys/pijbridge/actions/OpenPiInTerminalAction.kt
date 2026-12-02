@@ -1,4 +1,4 @@
-package dev.pi.idebridge.actions
+package dev.etsys.pijbridge.actions
 
 import com.intellij.ide.plugins.PluginManagerCore
 import com.intellij.notification.NotificationGroupManager
@@ -9,10 +9,10 @@ import com.intellij.openapi.actionSystem.AnActionEvent
 import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.extensions.PluginId
 import com.intellij.openapi.project.Project
-import dev.pi.idebridge.bridge.BridgeService
-import dev.pi.idebridge.icons.PiIcons
-import dev.pi.idebridge.settings.BridgeSettings
-import dev.pi.idebridge.terminal.LaunchCommand
+import dev.etsys.pijbridge.bridge.BridgeService
+import dev.etsys.pijbridge.icons.PiIcons
+import dev.etsys.pijbridge.settings.BridgeSettings
+import dev.etsys.pijbridge.terminal.LaunchCommand
 import org.jetbrains.plugins.terminal.TerminalOptionsProvider
 import org.jetbrains.plugins.terminal.TerminalToolWindowManager
 import java.io.File

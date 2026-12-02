@@ -1,4 +1,4 @@
-package dev.pi.idebridge.terminal
+package dev.etsys.pijbridge.terminal
 
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test

@@ -1,4 +1,4 @@
-package dev.pi.idebridge.bridge.tools
+package dev.etsys.pijbridge.bridge.tools
 
 import com.intellij.diff.DiffContentFactory
 import com.intellij.diff.DiffDialogHints
@@ -25,10 +25,10 @@ import com.intellij.openapi.fileTypes.FileTypes
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.testFramework.LightVirtualFile
-import dev.pi.idebridge.bridge.BridgeServer
-import dev.pi.idebridge.rpc.ToolHandler
-import dev.pi.idebridge.rpc.ToolResult
-import dev.pi.idebridge.util.IdeUtil
+import dev.etsys.pijbridge.bridge.BridgeServer
+import dev.etsys.pijbridge.rpc.ToolHandler
+import dev.etsys.pijbridge.rpc.ToolResult
+import dev.etsys.pijbridge.util.IdeUtil
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers

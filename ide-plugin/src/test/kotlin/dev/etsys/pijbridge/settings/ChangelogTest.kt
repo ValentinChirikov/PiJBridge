@@ -1,4 +1,4 @@
-package dev.pi.idebridge.settings
+package dev.etsys.pijbridge.settings
 
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertTrue

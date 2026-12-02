@@ -12,9 +12,21 @@ itself on upload — no local signing or publish tokens are needed for the manua
    - **Vendor:** Valiantsin Chyrykau (already in `plugin.xml`, with email + GitHub link).
    - **Source/issue links:** https://github.com/ValentinChirikov/PiJBridge
    - **Visibility:** Public.
-   - Description and change-notes come from `plugin.xml` automatically; polish the listing
-     page (screenshots, tags) afterwards if desired.
-4. Submit. The JetBrains Marketplace team **manually reviews** new plugins and may ask for
+   - **Tags:** select at least one in the upload form (required by Marketplace guidelines);
+     `Tools Integration` fits. Tags can be changed later under General Information.
+   - Description and change-notes come from `plugin.xml` automatically.
+4. Add **screenshots** under the Media section (strongly recommended — it is the first
+   thing users see on the plugin page):
+   - Minimum 1200 × 760 px, consistent aspect ratio, legible text.
+   - Use a non-default IDE theme; crop to the IDE window (no desktop/browser chrome).
+   - Show the real features: the diff-review Apply/Reject flow, pi in the IDE terminal,
+     Settings › Tools › PiJBridge.
+5. Add a **Getting started** section in the admin panel (inline steps, not just a link):
+   1. Install the pi CLI (`npm install -g @earendil-works/pi-coding-agent`) and configure a model provider.
+   2. Open a project in the IDE — the bundled pi extension auto-installs on first open.
+   3. Press Ctrl+Esc (or the toolbar button) to launch pi in the IDE terminal.
+   4. When pi edits a file, review the diff in the IDE — Apply approves, Reject blocks.
+6. Submit. The JetBrains Marketplace team **manually reviews** new plugins and may ask for
    adjustments — respond to keep the review moving.
 
 ## Shipping an update
@@ -35,6 +47,18 @@ itself on upload — no local signing or publish tokens are needed for the manua
    (deprecated-API warnings are acceptable but worth cleaning up over time).
 4. Upload the new zip on the plugin's Marketplace page → **Versions** → upload.
 5. Push the repo so the listing's source link matches the released code.
+
+## Listing guidelines
+
+Keep the listing compliant with JetBrains' [best practices for listing](https://plugins.jetbrains.com/docs/marketplace/best-practices-for-listing.html):
+
+- No third-party brand references in the name/description (the description intentionally
+  avoids naming third-party brands or JetBrains products).
+- The first 40 characters of the description become the Marketplace preview card — keep
+  the opening sentence a short English summary.
+- No marketing adjectives ("simple", "lightweight", "professional"), no donation links
+  inside the description.
+- The source repository must stay publicly reachable.
 
 ## Notes
 

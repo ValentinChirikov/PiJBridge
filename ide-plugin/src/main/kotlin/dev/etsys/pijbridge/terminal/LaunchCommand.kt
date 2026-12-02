@@ -1,4 +1,4 @@
-package dev.pi.idebridge.terminal
+package dev.etsys.pijbridge.terminal
 
 /**
  * Shell-appropriate env-prefixed pi launch command (terminal-spike belt-and-braces fallback).

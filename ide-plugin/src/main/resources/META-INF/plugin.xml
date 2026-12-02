@@ -1,10 +1,11 @@
-<idea-plugin>
-    <id>dev.pi.idebridge</id>
+<idea-plugin url="https://github.com/ValentinChirikov/PiJBridge">
+    <id>dev.etsys.pijbridge</id>
     <name>PiJBridge</name>
     <vendor url="https://github.com/ValentinChirikov/PiJBridge" email="valc@etsys.dev">Valiantsin Chyrykau</vendor>
 
     <description><![CDATA[
-    <p><b>PiJBridge</b> gives the <b>pi</b> coding agent a first-class JetBrains IDE experience.</p>
+    <p><b>PiJBridge</b> brings the <b>pi</b> coding agent into your IDE: terminal launch,
+    in-editor diff review of every agent edit, and live editor context sharing.</p>
     <ul>
       <li>Launch pi in the IDE terminal (Ctrl+Esc or the toolbar button).</li>
       <li>Review every pi edit/write in the IDE diff viewer &mdash; Apply lets pi write the
@@ -28,21 +29,21 @@
     <depends optional="true" config-file="plugin-terminal.xml">org.jetbrains.plugins.terminal</depends>
 
     <extensions defaultExtensionNs="com.intellij">
-        <postStartupActivity implementation="dev.pi.idebridge.startup.PiBridgeStartup"/>
-        <diff.DiffExtension implementation="dev.pi.idebridge.bridge.DiffViewerExtension"/>
+        <postStartupActivity implementation="dev.etsys.pijbridge.startup.PiBridgeStartup"/>
+        <diff.DiffExtension implementation="dev.etsys.pijbridge.bridge.DiffViewerExtension"/>
         <notificationGroup id="PiJBridge" displayType="BALLOON"/>
-        <consoleFilterProvider implementation="dev.pi.idebridge.terminal.PiConsoleFilterProvider"/>
-        <applicationConfigurable parentId="tools" instance="dev.pi.idebridge.settings.BridgeSettingsConfigurable"
-                                 id="dev.pi.idebridge.settings" displayName="PiJBridge"/>
+        <consoleFilterProvider implementation="dev.etsys.pijbridge.terminal.PiConsoleFilterProvider"/>
+        <applicationConfigurable parentId="tools" instance="dev.etsys.pijbridge.settings.BridgeSettingsConfigurable"
+                                 id="dev.etsys.pijbridge.settings" displayName="PiJBridge"/>
     </extensions>
 
     <actions>
-        <action id="PiBridge.SendToPi" class="dev.pi.idebridge.actions.SendToPiAction"
+        <action id="PiBridge.SendToPi" class="dev.etsys.pijbridge.actions.SendToPiAction"
                 text="Send to Pi" description="Paste an @file#Lx-y reference for the selection into pi">
             <keyboard-shortcut keymap="$default" first-keystroke="ctrl alt K"/>
             <add-to-group group-id="EditorPopupMenu" anchor="last"/>
         </action>
-        <action id="PiBridge.OpenPiInTerminal" class="dev.pi.idebridge.actions.OpenPiInTerminalAction"
+        <action id="PiBridge.OpenPiInTerminal" class="dev.etsys.pijbridge.actions.OpenPiInTerminalAction"
                 text="pi" description="Open pi in the built-in terminal">
             <keyboard-shortcut keymap="$default" first-keystroke="ctrl ESCAPE"/>
             <add-to-group group-id="MainToolbarRight" anchor="last"/>

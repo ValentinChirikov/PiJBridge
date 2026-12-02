@@ -1,4 +1,4 @@
-package dev.pi.idebridge.bridge
+package dev.etsys.pijbridge.bridge
 
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse

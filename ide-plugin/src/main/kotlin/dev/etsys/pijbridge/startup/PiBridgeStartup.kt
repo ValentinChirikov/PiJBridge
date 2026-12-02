@@ -1,4 +1,4 @@
-package dev.pi.idebridge.startup
+package dev.etsys.pijbridge.startup
 
 import com.intellij.notification.NotificationGroupManager
 import com.intellij.notification.NotificationType
@@ -7,11 +7,11 @@ import com.intellij.openapi.diagnostic.logger
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.startup.ProjectActivity
 import com.intellij.openapi.ui.Messages
-import dev.pi.idebridge.bridge.BridgeService
-import dev.pi.idebridge.bridge.ExtensionInstaller
-import dev.pi.idebridge.bridge.InstallOutcome
-import dev.pi.idebridge.bridge.MigrationResult
-import dev.pi.idebridge.settings.BridgeSettings
+import dev.etsys.pijbridge.bridge.BridgeService
+import dev.etsys.pijbridge.bridge.ExtensionInstaller
+import dev.etsys.pijbridge.bridge.InstallOutcome
+import dev.etsys.pijbridge.bridge.MigrationResult
+import dev.etsys.pijbridge.settings.BridgeSettings
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File

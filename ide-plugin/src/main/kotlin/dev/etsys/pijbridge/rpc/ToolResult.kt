@@ -1,4 +1,4 @@
-package dev.pi.idebridge.rpc
+package dev.etsys.pijbridge.rpc
 
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject

@@ -1,4 +1,4 @@
-package dev.pi.idebridge.settings
+package dev.etsys.pijbridge.settings
 
 /** The bundled CHANGELOG.md (plugin resources root); null when unavailable. */
 object Changelog {

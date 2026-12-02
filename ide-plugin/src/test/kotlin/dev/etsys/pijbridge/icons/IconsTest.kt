@@ -1,4 +1,4 @@
-package dev.pi.idebridge.icons
+package dev.etsys.pijbridge.icons
 
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue

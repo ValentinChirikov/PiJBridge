@@ -1,8 +1,8 @@
-package dev.pi.idebridge.bridge
+package dev.etsys.pijbridge.bridge
 
-import dev.pi.idebridge.rpc.JsonRpc
-import dev.pi.idebridge.rpc.Parsed
-import dev.pi.idebridge.rpc.ToolHandler
+import dev.etsys.pijbridge.rpc.JsonRpc
+import dev.etsys.pijbridge.rpc.Parsed
+import dev.etsys.pijbridge.rpc.ToolHandler
 import io.ktor.server.application.install
 import io.ktor.server.cio.CIO
 import io.ktor.server.engine.EmbeddedServer

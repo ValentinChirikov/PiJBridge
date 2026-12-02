@@ -1,4 +1,4 @@
-package dev.pi.idebridge.settings
+package dev.etsys.pijbridge.settings
 
 import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.application.PathManager

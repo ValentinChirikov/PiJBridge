@@ -1,8 +1,8 @@
-package dev.pi.idebridge.bridge
+package dev.etsys.pijbridge.bridge
 
-import dev.pi.idebridge.bridge.tools.DiagnosticTools
-import dev.pi.idebridge.bridge.tools.EditorTools
-import dev.pi.idebridge.bridge.tools.FileTools
+import dev.etsys.pijbridge.bridge.tools.DiagnosticTools
+import dev.etsys.pijbridge.bridge.tools.EditorTools
+import dev.etsys.pijbridge.bridge.tools.FileTools
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.boolean

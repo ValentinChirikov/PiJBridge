@@ -1,4 +1,4 @@
-package dev.pi.idebridge.bridge
+package dev.etsys.pijbridge.bridge
 
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString

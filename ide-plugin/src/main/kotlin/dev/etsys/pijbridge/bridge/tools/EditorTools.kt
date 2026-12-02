@@ -1,13 +1,13 @@
-package dev.pi.idebridge.bridge.tools
+package dev.etsys.pijbridge.bridge.tools
 
 import com.intellij.codeInsight.actions.ReformatCodeProcessor
 import com.intellij.openapi.application.EDT
 import com.intellij.openapi.application.readAction
 import com.intellij.openapi.project.Project
 import com.intellij.psi.PsiManager
-import dev.pi.idebridge.rpc.ToolHandler
-import dev.pi.idebridge.rpc.ToolResult
-import dev.pi.idebridge.util.IdeUtil
+import dev.etsys.pijbridge.rpc.ToolHandler
+import dev.etsys.pijbridge.rpc.ToolResult
+import dev.etsys.pijbridge.util.IdeUtil
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext

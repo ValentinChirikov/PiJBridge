@@ -1,7 +1,7 @@
-package dev.pi.idebridge.terminal
+package dev.etsys.pijbridge.terminal
 
 import com.intellij.openapi.project.Project
-import dev.pi.idebridge.bridge.BridgeService
+import dev.etsys.pijbridge.bridge.BridgeService
 import org.jetbrains.plugins.terminal.LocalTerminalCustomizer
 
 /**

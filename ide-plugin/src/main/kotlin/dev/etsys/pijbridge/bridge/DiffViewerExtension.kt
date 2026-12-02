@@ -1,11 +1,11 @@
-package dev.pi.idebridge.bridge
+package dev.etsys.pijbridge.bridge
 
 import com.intellij.diff.DiffContext
 import com.intellij.diff.DiffExtension
 import com.intellij.diff.FrameDiffTool
 import com.intellij.diff.requests.DiffRequest
 import com.intellij.diff.util.DiffUserDataKeysEx
-import dev.pi.idebridge.bridge.tools.DiffTools
+import dev.etsys.pijbridge.bridge.tools.DiffTools
 
 /** Treats the right (proposed) revision as local so it stays editable in the diff.
  * Pi-owned requests only (tofix #22): unrelated VCS / third-party diffs are untouched. */
