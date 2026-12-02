@@ -91,9 +91,18 @@ export default function (pi: ExtensionAPI) {
     const file = join(dir, "mcp.json");
     let config: any = {};
     if (existsSync(file)) {
-      try { config = JSON.parse(readFileSync(file, "utf8")); } catch { /* fall through to fresh */ }
+      try {
+        config = JSON.parse(readFileSync(file, "utf8"));
+      } catch {
+        ctx.ui.notify(`mcp.json is not valid JSON — left untouched: ${file}`, "error");
+        return;
+      }
+      if (config === null || typeof config !== "object" || Array.isArray(config)) {
+        ctx.ui.notify(`mcp.json root must be an object — left untouched: ${file}`, "error");
+        return;
+      }
     }
-    if (!config.mcpServers || typeof config.mcpServers !== "object") config.mcpServers = {};
+    if (!config.mcpServers || typeof config.mcpServers !== "object" || Array.isArray(config.mcpServers)) config.mcpServers = {};
     config.mcpServers["intellij-index"] = { url }; // preserve any other servers
     mkdirSync(dir, { recursive: true });
     writeFileSync(file, JSON.stringify(config, null, 2) + "\n");
