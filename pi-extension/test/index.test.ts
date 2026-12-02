@@ -64,6 +64,9 @@ function activePi() {
     registerTool() {},
     registerCommand(name: string, def: any) { commands.set(name, def); },
     on(event: string, h: Function) { if (!handlers.has(event)) handlers.set(event, []); handlers.get(event)!.push(h); },
+    async fire(event: string, obj: any = {}, ctx: any = {}): Promise<any[]> {
+      return Promise.all((handlers.get(event) ?? []).map((h) => h(obj, ctx)));
+    },
     events: { on() {} },
   };
 }
@@ -132,4 +135,51 @@ test("setup-mcp: valid config gains intellij-index and keeps other servers", asy
   assert.deepEqual(parsed.mcpServers.other, { url: "http://x" });
   assert.ok(parsed.mcpServers["intellij-index"].url);
   assert.equal(notifications.filter((n) => n.level === "error").length, 0);
+});
+
+// ---- Test gaps: active extension-factory lifecycle ----
+
+import { WebSocketServer } from "ws";
+import type { AddressInfo } from "node:net";
+
+test("active factory registers without a socket; one connection on session_start; idempotent shutdown", async () => {
+  let connections = 0;
+  const wss = new WebSocketServer({ host: "127.0.0.1", port: 0 });
+  await new Promise<void>((r) => wss.once("listening", () => r()));
+  const port = (wss.address() as AddressInfo).port;
+  wss.on("connection", (ws) => {
+    connections++;
+    ws.on("message", (d) => {
+      const m = JSON.parse(String(d));
+      if (m.id !== undefined) ws.send(JSON.stringify({ jsonrpc: "2.0", id: m.id, result: {} }));
+    });
+  });
+  const home = mkdtempSync(join(tmpdir(), "pi-ide-home-"));
+  mkdirSync(join(home, ".pi", "ide"), { recursive: true });
+  writeFileSync(join(home, ".pi", "ide", `${port}.lock`), JSON.stringify({ authToken: "t", workspaceFolders: [], ideName: "TestIDE" }));
+  const saved = { port: process.env.PI_IDE_PORT, home: process.env.HOME, profile: process.env.USERPROFILE };
+  process.env.PI_IDE_PORT = String(port);
+  process.env.HOME = home;
+  process.env.USERPROFILE = home;
+  try {
+    const pi = activePi();
+    extension(pi as any);
+    assert.ok(pi.commands.size > 0, "active factory registers commands");
+    assert.equal(connections, 0, "factory itself must open no socket");
+
+    await pi.fire("session_start", {}, { ui: { setStatus() {}, notify() {} } });
+    await new Promise((r) => setTimeout(r, 300));
+    assert.equal(connections, 1, "exactly one connection after session_start");
+
+    await pi.fire("session_shutdown");
+    await pi.fire("session_shutdown"); // idempotent
+    await new Promise((r) => setTimeout(r, 100));
+    assert.equal(connections, 1, "shutdown must not reconnect");
+  } finally {
+    if (saved.port === undefined) delete process.env.PI_IDE_PORT; else process.env.PI_IDE_PORT = saved.port;
+    if (saved.home === undefined) delete process.env.HOME; else process.env.HOME = saved.home;
+    if (saved.profile === undefined) delete process.env.USERPROFILE; else process.env.USERPROFILE = saved.profile;
+    rmSync(home, { recursive: true, force: true });
+    await new Promise<void>((r) => wss.close(() => r()));
+  }
 });
