@@ -344,3 +344,56 @@ class ExtensionInstallerManifestTest {
         assertEquals(expected, stamp)
     }
 }
+
+// ---- Review M1/M2/M3: fresh-install rollback, lock-only dirs, backup collisions ----
+
+class ExtensionInstallerRobustnessTest {
+
+    @TempDir lateinit var tmp: File
+
+    private fun target() = File(tmp, "extensions/pijbridge")
+
+    @Test
+    fun `failed fresh install leaves no partial files behind`() {
+        val t = target()
+        // src/index.ts exists as a DIRECTORY -> writeBytes fails on it; package.json is written first.
+        File(t, "src/index.ts").mkdirs()
+        val b = BundledExtension(linkedMapOf(
+            "package.json" to "{\"version\":\"0.1.0\"}".toByteArray(),
+            "src/index.ts" to "v1".toByteArray(),
+        ))
+        org.junit.jupiter.api.Assertions.assertThrows(Exception::class.java) {
+            ExtensionInstaller.installOrUpdate(t, b)
+        }
+        assertEquals(false, File(t, "package.json").exists(), "partial fresh install must be cleaned up")
+        assertEquals(false, File(t, ".pi-ide-bundle-version").exists())
+        assertEquals(false, File(t, ".pi-ide-bundle-manifest").exists())
+    }
+
+    @Test
+    fun `lock-only directory is treated as a fresh install`() {
+        val t = target()
+        File(t, ".install.lock").apply { parentFile.mkdirs(); writeText("") }
+        val b = BundledExtension(mapOf("src/index.ts" to "v1".toByteArray()))
+        assertEquals(InstallOutcome.INSTALLED, ExtensionInstaller.installOrUpdate(t, b))
+    }
+
+    @Test
+    fun `two forced unmanaged installs in the same second keep both backups`() {
+        val t = target()
+        File(t, "src/index.ts").apply { parentFile.mkdirs(); writeText("first manual") }
+        val b1 = BundledExtension(mapOf("src/index.ts" to "v1".toByteArray()))
+        val b2 = BundledExtension(mapOf("src/index.ts" to "v2".toByteArray()))
+        assertEquals(InstallOutcome.INSTALLED, ExtensionInstaller.installOrUpdate(t, b1, force = true))
+        // Re-create an unmanaged state and force again immediately (same-second collision).
+        File(t, ".pi-ide-bundle-version").delete()
+        File(t, "src/index.ts").writeText("second manual")
+        assertEquals(InstallOutcome.INSTALLED, ExtensionInstaller.installOrUpdate(t, b2, force = true))
+        val backups = (t.parentFile.listFiles { f -> f.isDirectory && f.name.startsWith("pijbridge.backup-") } ?: emptyArray())
+            .sortedBy { it.name }
+        assertTrue(backups.size >= 2, "expected two distinct backups, got ${backups.map { it.name }}")
+        val contents = backups.map { File(it, "src/index.ts").readText() }
+        assertTrue("first manual" in contents, "first backup must survive the second force")
+        assertTrue("second manual" in contents)
+    }
+}

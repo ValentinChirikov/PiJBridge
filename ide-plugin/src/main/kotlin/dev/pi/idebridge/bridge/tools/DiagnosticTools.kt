@@ -77,18 +77,21 @@ object DiagnosticTools {
         if (awaitAnalysis) {
             val done = CompletableDeferred<Unit>()
             val connection = project.messageBus.connect()
-            connection.subscribe(DaemonCodeAnalyzer.DAEMON_EVENT_TOPIC, object : DaemonCodeAnalyzer.DaemonListener {
-                override fun daemonFinished() {
+            try {
+                connection.subscribe(DaemonCodeAnalyzer.DAEMON_EVENT_TOPIC, object : DaemonCodeAnalyzer.DaemonListener {
+                    override fun daemonFinished() {
+                        val daemon = DaemonCodeAnalyzerEx.getInstanceEx(project)
+                        if (psiFiles.all { daemon.isErrorAnalyzingFinished(it) }) done.complete(Unit)
+                    }
+                })
+                withContext(Dispatchers.EDT) {
                     val daemon = DaemonCodeAnalyzerEx.getInstanceEx(project)
-                    if (psiFiles.all { daemon.isErrorAnalyzingFinished(it) }) done.complete(Unit)
+                    psiFiles.forEach { daemon.restart(it) }
                 }
-            })
-            withContext(Dispatchers.EDT) {
-                val daemon = DaemonCodeAnalyzerEx.getInstanceEx(project)
-                psiFiles.forEach { daemon.restart(it) }
+                incomplete = withTimeoutOrNull(5000) { done.await() } == null
+            } finally {
+                connection.disconnect() // cancellation-safe (review M6)
             }
-            incomplete = withTimeoutOrNull(5000) { done.await() } == null
-            connection.disconnect()
         }
 
         val arr = readAction {

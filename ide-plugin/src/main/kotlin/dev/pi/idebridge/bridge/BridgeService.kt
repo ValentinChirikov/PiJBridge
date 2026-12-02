@@ -40,6 +40,7 @@ class BridgeService(private val project: Project) : Disposable {
     var server: BridgeServer? = null
         private set
     private var boundHost: String? = null
+    private var authToken: String? = null
     var workspaceFolders: List<String> = emptyList()
         private set
     var notifier: ContextNotifier? = null
@@ -50,12 +51,14 @@ class BridgeService(private val project: Project) : Disposable {
     /** Failure-atomic (tofix #10): bind first, publish discovery metadata only after the
      * server is up; any failure rolls back all state so a later retry can succeed. */
     fun start() {
+        start(LockFile.findFreePort(), LockFile.newToken())
+    }
+
+    private fun start(newPort: Int, token: String) {
         if (server != null) return
         workspaceFolders = computeWorkspaceFolders()
         val settings = BridgeSettings.getInstance().state
         val host = hostFor(settings.bindAllInterfaces)
-        val newPort = LockFile.findFreePort()
-        val token = LockFile.newToken()
 
         registerTools()
 
@@ -86,14 +89,17 @@ class BridgeService(private val project: Project) : Disposable {
             server = srv
             port = newPort
             boundHost = host
+            authToken = token
             notifier = ContextNotifier(project, this, scope).also { it.start() }
             log.info("PiJBridge listening on $host:$newPort for ${project.name}")
         } catch (e: Exception) {
             runCatching { srv.stop() }
             if (lockCreated) runCatching { LockFile.delete(newPort) }
+            runCatching { notifier?.stop() } // a half-started notifier must not leak listeners
             server = null
             port = -1
             boundHost = null
+            authToken = null
             notifier = null
             log.warn("PiJBridge start failed for ${project.name}", e)
             runCatching {
@@ -145,8 +151,12 @@ class BridgeService(private val project: Project) : Disposable {
 
     fun clients(): List<BridgeServer.Client> = server?.clients ?: emptyList()
 
-    /** Stop everything the current run owns and start fresh (bind-all apply, tofix #14). */
+    /** Stop everything the current run owns and rebind (bind-all apply, tofix #14).
+     * REUSES port + token: pi discovery is env-only (PI_IDE_PORT fixed at launch), so a
+     * new port/token would permanently orphan every running pi session (review I2). */
     fun restart() {
+        val oldPort = port
+        val oldToken = authToken
         notifier?.stop()
         notifier = null
         server?.stop()
@@ -154,7 +164,8 @@ class BridgeService(private val project: Project) : Disposable {
         if (port > 0) LockFile.delete(port)
         port = -1
         boundHost = null
-        start()
+        authToken = null
+        start(if (oldPort > 0) oldPort else LockFile.findFreePort(), oldToken ?: LockFile.newToken())
     }
 
     /** Rebind only when the running server's host no longer matches the setting. */

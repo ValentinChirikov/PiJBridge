@@ -137,13 +137,17 @@ object ExtensionInstaller {
         File(target, MANIFEST).writeText(text + "\n")
     }
 
+    /** Any real file anywhere in the tree (nested-only installs count too); the lock file doesn't. */
     private fun isPopulated(target: File): Boolean =
-        target.isDirectory && (target.listFiles()?.isNotEmpty() == true)
+        target.isDirectory && target.walkTopDown().any { it.isFile && it.name != LOCK }
 
-    /** Copy the whole install dir to a timestamped sibling before a destructive overwrite. */
+    /** Copy the whole install dir to a timestamped sibling before a destructive overwrite.
+     * Names are collision-free; only a freshly created dest is removed on failure (review M3). */
     private fun backup(target: File) {
         val stamp = java.time.LocalDateTime.now().format(java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss"))
-        val dest = File(target.parentFile, "${target.name}.backup-$stamp")
+        var dest = File(target.parentFile, "${target.name}.backup-$stamp")
+        var n = 1
+        while (dest.exists()) dest = File(target.parentFile, "${target.name}.backup-$stamp-${n++}")
         if (!target.copyRecursively(dest, overwrite = false)) {
             dest.deleteRecursively()
             throw java.io.IOException("Could not back up ${target.path} to ${dest.path}; refusing to overwrite")
@@ -166,17 +170,27 @@ object ExtensionInstaller {
                             src.copyTo(dst, overwrite = true)
                         }
                     }
+                    val written = mutableListOf<File>()
                     try {
                         for ((rel, bytes) in bundled.files) {
                             val f = File(target, rel)
                             f.parentFile?.mkdirs()
                             f.writeBytes(bytes)
+                            written.add(f)
                         }
                         oldManifest?.keys?.filter { it !in bundled.files }?.forEach { File(target, it).delete() }
                         writeManifest(target, bundled.files)
                         File(target, STAMP).writeText(hash)
                     } catch (e: Exception) {
-                        if (hadFiles) restore(target, snapshot)
+                        if (hadFiles) {
+                            restore(target, snapshot)
+                        } else {
+                            // Failed FRESH install: remove partial files so the dir is not
+                            // later misclassified as an unmanaged installation (review M1).
+                            written.forEach { runCatching { it.delete() } }
+                            runCatching { File(target, MANIFEST).delete() }
+                            runCatching { File(target, STAMP).delete() }
+                        }
                         throw e
                     } finally {
                         snapshot.deleteRecursively()

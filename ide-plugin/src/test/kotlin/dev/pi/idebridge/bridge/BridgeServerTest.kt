@@ -292,3 +292,48 @@ class BridgeServerBindTest {
         }
     }
 }
+
+// ---- Review I2: rebind must keep port+token so env-discovered pi sessions survive ----
+
+class BridgeServerRebindTest {
+
+    @Test
+    fun `same port and token accept reconnects after a host rebind`() {
+        val port = LockFile.findFreePort()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val handlers = mapOf("echo" to ToolHandler { ToolResult.text("echo") })
+        val client = HttpClient(CIO) { install(ClientWebSockets) }
+        val url = "ws://127.0.0.1:$port/pi-ide?token=tok"
+        try {
+            val s1 = BridgeServer("127.0.0.1", port, "tok", handlers, { _, _, _ -> }, scope)
+            s1.start()
+            runBlocking {
+                withTimeout(10_000) {
+                    client.webSocket(url) {
+                        send(Frame.Text(buildJsonObject { put("jsonrpc", "2.0"); put("id", 1); put("method", "echo"); put("params", JsonObject(emptyMap())) }.toString()))
+                        assertTrue("echo" in (incoming.receive() as Frame.Text).readText())
+                    }
+                }
+            }
+            s1.stop()
+            // Rebind to 0.0.0.0 with the SAME port+token: existing client URLs must keep working.
+            val s2 = BridgeServer("0.0.0.0", port, "tok", handlers, { _, _, _ -> }, scope)
+            s2.start()
+            try {
+                runBlocking {
+                    withTimeout(10_000) {
+                        client.webSocket(url) {
+                            send(Frame.Text(buildJsonObject { put("jsonrpc", "2.0"); put("id", 2); put("method", "echo"); put("params", JsonObject(emptyMap())) }.toString()))
+                            assertTrue("echo" in (incoming.receive() as Frame.Text).readText())
+                        }
+                    }
+                }
+            } finally {
+                s2.stop()
+            }
+        } finally {
+            client.close()
+            scope.cancel()
+        }
+    }
+}
