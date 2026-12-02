@@ -10,6 +10,7 @@ import com.intellij.openapi.ui.Messages
 import dev.pi.idebridge.bridge.BridgeService
 import dev.pi.idebridge.bridge.ExtensionInstaller
 import dev.pi.idebridge.bridge.InstallOutcome
+import dev.pi.idebridge.bridge.MigrationResult
 import dev.pi.idebridge.settings.BridgeSettings
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -27,10 +28,33 @@ class PiBridgeStartup : ProjectActivity {
         try {
             val bundled = withContext(Dispatchers.IO) { ExtensionInstaller.fromClasspath() } ?: return
             val home = File(System.getProperty("user.home"))
-            withContext(Dispatchers.IO) { ExtensionInstaller.migrateLegacyInstall(home, System.getenv()) }
+            when (withContext(Dispatchers.IO) { ExtensionInstaller.migrateLegacyInstall(home, System.getenv()) }) {
+                MigrationResult.BOTH_EXIST -> notify(project, "PiJBridge: legacy extension still present",
+                    "Both 'pi-ide' and 'pijbridge' extension dirs exist; pi may load both. " +
+                    "Review and remove or disable the legacy 'pi-ide' dir manually — it was left untouched.",
+                    NotificationType.WARNING)
+                MigrationResult.RENAME_FAILED -> notify(project, "PiJBridge: legacy migration failed",
+                    "Could not rename the legacy 'pi-ide' extension dir to 'pijbridge'. " +
+                    "Both may load; migrate it manually when no pi session is using it.",
+                    NotificationType.WARNING)
+                else -> {}
+            }
             val target = ExtensionInstaller.targetDir(home, System.getenv())
             val st = withContext(Dispatchers.IO) { ExtensionInstaller.status(target, bundled) }
             if (st.upToDate) return
+            if (st.unmanaged) {
+                val yes = withContext(Dispatchers.EDT) {
+                    Messages.showYesNoDialog(project,
+                        "An unmanaged PiJBridge installation exists at ${target.path} (no version stamp).\n" +
+                        "Overwrite it with the bundled ${st.bundledVersion}? A backup is kept next to it.",
+                        "PiJBridge", Messages.getWarningIcon()) == Messages.YES
+                }
+                if (!yes) return
+                if (withContext(Dispatchers.IO) { ExtensionInstaller.installOrUpdate(target, bundled, force = true) } == InstallOutcome.INSTALLED) {
+                    notify(project, "PiJBridge extension installed", "Previous files backed up. Start pi in the IDE terminal (or run /reload).")
+                }
+                return
+            }
             if (st.hasLocalEdits) {
                 notify(project, "PiJBridge extension has local edits",
                     "Bundled update skipped to preserve your changes in ${target.path}. Update from Settings › Tools › PiJBridge.")
@@ -54,8 +78,8 @@ class PiBridgeStartup : ProjectActivity {
         }
     }
 
-    private fun notify(project: Project, title: String, body: String) {
+    private fun notify(project: Project, title: String, body: String, type: NotificationType = NotificationType.INFORMATION) {
         NotificationGroupManager.getInstance().getNotificationGroup("PiJBridge")
-            .createNotification(title, body, NotificationType.INFORMATION).notify(project)
+            .createNotification(title, body, type).notify(project)
     }
 }

@@ -6,7 +6,10 @@ import java.security.MessageDigest
 /** The extension files bundled in the plugin, keyed by relative path (e.g. "src/index.ts"). */
 data class BundledExtension(val files: Map<String, ByteArray>)
 
-enum class InstallOutcome { INSTALLED, UPDATED, UP_TO_DATE, SKIPPED_LOCAL_EDITS }
+enum class InstallOutcome { INSTALLED, UPDATED, UP_TO_DATE, SKIPPED_LOCAL_EDITS, SKIPPED_UNMANAGED }
+
+/** Outcome of the one-time legacy (pi-ide -> pijbridge) migration. Conflicts are surfaced, never silent. */
+enum class MigrationResult { MIGRATED, NO_LEGACY, BOTH_EXIST, RENAME_FAILED }
 
 /** Snapshot of the installed extension vs the bundled one (for startup prompt + settings panel). */
 data class ExtensionStatus(
@@ -15,6 +18,8 @@ data class ExtensionStatus(
     val bundledVersion: String,
     val upToDate: Boolean,
     val hasLocalEdits: Boolean,
+    /** Populated directory without a version stamp: manually copied / legacy unmanaged install. */
+    val unmanaged: Boolean = false,
 ) {
     val needsUpdate: Boolean get() = !upToDate
 }
@@ -38,11 +43,12 @@ object ExtensionInstaller {
 
     /** One-time rename of the pre-rename install dir (extensions/pi-ide) so upgrades keep
      *  local edits and the hash stamp. No-op when the new dir exists or legacy is absent. */
-    fun migrateLegacyInstall(home: File, env: Map<String, String>): Boolean {
+    fun migrateLegacyInstall(home: File, env: Map<String, String>): MigrationResult {
         val legacy = File(agentDir(home, env), "extensions/pi-ide")
         val current = File(agentDir(home, env), "extensions/pijbridge")
-        if (!legacy.isDirectory || current.exists()) return false
-        return legacy.renameTo(current)
+        if (!legacy.isDirectory) return MigrationResult.NO_LEGACY
+        if (current.exists()) return MigrationResult.BOTH_EXIST
+        return if (legacy.renameTo(current)) MigrationResult.MIGRATED else MigrationResult.RENAME_FAILED
     }
 
     /** SHA-256 over sorted (relPath \0 content \0); stable regardless of map iteration order. */
@@ -60,6 +66,11 @@ object ExtensionInstaller {
         val stampFile = File(target, STAMP)
         val stamp = if (stampFile.exists()) stampFile.readText().trim() else null
         if (stamp == null) {
+            if (isPopulated(target)) {
+                // Unmanaged install: never clobber without an explicit, backed-up force (tofix #2).
+                if (!force) return InstallOutcome.SKIPPED_UNMANAGED
+                backup(target)
+            }
             write(target, bundled, bundledHash)
             return InstallOutcome.INSTALLED
         }
@@ -71,6 +82,19 @@ object ExtensionInstaller {
         if (contentHash(installed) != stamp && !force) return InstallOutcome.SKIPPED_LOCAL_EDITS
         write(target, bundled, bundledHash)
         return InstallOutcome.UPDATED
+    }
+
+    private fun isPopulated(target: File): Boolean =
+        target.isDirectory && (target.listFiles()?.isNotEmpty() == true)
+
+    /** Copy the whole install dir to a timestamped sibling before a destructive overwrite. */
+    private fun backup(target: File) {
+        val stamp = java.time.LocalDateTime.now().format(java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss"))
+        val dest = File(target.parentFile, "${target.name}.backup-$stamp")
+        if (!target.copyRecursively(dest, overwrite = false)) {
+            dest.deleteRecursively()
+            throw java.io.IOException("Could not back up ${target.path} to ${dest.path}; refusing to overwrite")
+        }
     }
 
     private fun write(target: File, bundled: BundledExtension, hash: String) {
@@ -101,7 +125,12 @@ object ExtensionInstaller {
         val bundledHash = contentHash(bundled.files)
         val stampFile = File(target, STAMP)
         if (!stampFile.exists()) {
-            return ExtensionStatus(false, null, bundledVersion, upToDate = false, hasLocalEdits = false)
+            return if (isPopulated(target)) {
+                ExtensionStatus(true, versionOf(File(target, "package.json").takeIf { it.exists() }?.readBytes()),
+                    bundledVersion, upToDate = false, hasLocalEdits = false, unmanaged = true)
+            } else {
+                ExtensionStatus(false, null, bundledVersion, upToDate = false, hasLocalEdits = false)
+            }
         }
         val stamp = stampFile.readText().trim()
         val installedVersion = versionOf(File(target, "package.json").takeIf { it.exists() }?.readBytes())

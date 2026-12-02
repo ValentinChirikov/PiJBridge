@@ -52,9 +52,9 @@ class BridgeSettingsConfigurable : SearchableConfigurable {
                     checkBox("Skip IDE diff when pi-permission-system auto-approve is detected")
                         .bindSelected(state::skipDiffForAutoApprove)
                         .comment(
-                            "Bypass the diff when pi-permission-system is installed with an auto-approve build " +
-                            "(version contains 'auto-approve') or reports auto-approve decisions at runtime. " +
-                            "Only applies in intercept mode."
+                            "Bypass the diff only while this session is actively auto-approved " +
+                            "(--auto-approve flag or runtime auto-approve decisions). An installed auto-approve " +
+                            "build alone keeps IDE review in ask mode. Only applies in intercept mode."
                         )
                 }
                 row("Permission system:") {
@@ -140,7 +140,7 @@ class BridgeSettingsConfigurable : SearchableConfigurable {
         val lbl = extensionLabel ?: return
         val bundled = ExtensionInstaller.fromClasspath()
         if (bundled == null) { lbl.text = "bundle unavailable"; lbl.foreground = JBColor.RED; return }
-        ExtensionInstaller.migrateLegacyInstall(File(System.getProperty("user.home")), System.getenv())
+        reportMigration(ExtensionInstaller.migrateLegacyInstall(File(System.getProperty("user.home")), System.getenv()))
         val target = ExtensionInstaller.targetDir(File(System.getProperty("user.home")), System.getenv())
         val st = ExtensionInstaller.status(target, bundled)
         val green = JBColor(Color(0x2E7D32), Color(0x59A869))
@@ -148,9 +148,21 @@ class BridgeSettingsConfigurable : SearchableConfigurable {
         lbl.foreground = if (st.upToDate) green else amber
         lbl.text = when {
             !st.installed -> "not installed (plugin bundles ${st.bundledVersion})"
+            st.unmanaged -> "unmanaged installation (plugin bundles ${st.bundledVersion})"
             st.upToDate -> "${st.installedVersion} — up to date"
             st.hasLocalEdits -> "${st.installedVersion} — local edits, update available"
             else -> "${st.installedVersion} — update available (${st.bundledVersion})"
+        }
+    }
+
+    private fun reportMigration(result: dev.pi.idebridge.bridge.MigrationResult) {
+        when (result) {
+            dev.pi.idebridge.bridge.MigrationResult.BOTH_EXIST -> Messages.showMessageDialog(
+                "Both 'pi-ide' and 'pijbridge' extension dirs exist; pi may load both.\n" +
+                "Review and remove or disable the legacy 'pi-ide' dir manually — it was left untouched.", "PiJBridge", Messages.getWarningIcon())
+            dev.pi.idebridge.bridge.MigrationResult.RENAME_FAILED -> Messages.showMessageDialog(
+                "Could not rename the legacy 'pi-ide' extension dir to 'pijbridge'. Migrate it manually.", "PiJBridge", Messages.getWarningIcon())
+            else -> {}
         }
     }
 
@@ -172,11 +184,23 @@ class BridgeSettingsConfigurable : SearchableConfigurable {
 
     private fun updateExtension() {
         val bundled = ExtensionInstaller.fromClasspath() ?: return
-        ExtensionInstaller.migrateLegacyInstall(File(System.getProperty("user.home")), System.getenv())
+        reportMigration(ExtensionInstaller.migrateLegacyInstall(File(System.getProperty("user.home")), System.getenv()))
         val target = ExtensionInstaller.targetDir(File(System.getProperty("user.home")), System.getenv())
         val st = ExtensionInstaller.status(target, bundled)
         if (st.upToDate) {
             Messages.showInfoMessage("PiJBridge extension is up to date (${st.bundledVersion}).", "PiJBridge")
+            return
+        }
+        if (st.unmanaged) {
+            val ok = Messages.showYesNoDialog(
+                "An unmanaged installation exists at ${target.path} (no version stamp).\n" +
+                "Overwrite with bundled ${st.bundledVersion}? A backup is kept next to it.",
+                "PiJBridge", Messages.getWarningIcon(),
+            ) == Messages.YES
+            if (!ok) return
+            ExtensionInstaller.installOrUpdate(target, bundled, force = true)
+            refreshExtensionRow()
+            Messages.showInfoMessage("PiJBridge extension installed (previous files backed up). Run /reload in pi to apply.", "PiJBridge")
             return
         }
         if (st.hasLocalEdits) {
