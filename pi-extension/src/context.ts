@@ -43,7 +43,9 @@ export function setupContext(pi: ExtensionAPI, client: BridgeClient, settings: S
   pi.on("before_agent_start", async () => {
     if (!settings.current.shareSelection) return;
     if (!latest || !latest.text) return;
-    const key = `${latest.filePath}\u0000${latest.text}`;
+    const s0 = latest.selection.start;
+    const e0 = latest.selection.end;
+    const key = `${latest.filePath}\u0000${latest.text}\u0000${s0.line}:${s0.character}-${e0.line}:${e0.character}`;
     if (key === lastInjectedKey) return;
     lastInjectedKey = key;
     const s = latest.selection.start;

@@ -127,3 +127,22 @@ test("reconnect clears dedupe memory", async () => {
   client.notify("selection_changed", sel("foo"));
   assert.ok(injected(await pi.fire("before_agent_start")), "same selection injects again after reconnect");
 });
+// ---- Task 7: dedupe includes the range (tofix #19) ----
+
+test("identical text at a different range injects again with the updated range", async () => {
+  const { pi, client } = setup();
+  client.notify("selection_changed", sel("foo", "a.kt", 0, 2));
+  assert.ok(injected(await pi.fire("before_agent_start")));
+  client.notify("selection_changed", sel("foo", "a.kt", 5, 7));
+  const res = injected(await pi.fire("before_agent_start"));
+  assert.ok(res, "same text at a new location must reinject");
+  assert.match(res.message.content, /lines 6-8\)/);
+});
+
+test("identical text at the same range still dedupes", async () => {
+  const { pi, client } = setup();
+  client.notify("selection_changed", sel("foo", "a.kt", 3, 5));
+  assert.ok(injected(await pi.fire("before_agent_start")));
+  client.notify("selection_changed", sel("foo", "a.kt", 3, 5));
+  assert.equal(injected(await pi.fire("before_agent_start")), undefined);
+});
