@@ -29,9 +29,42 @@ object LockFile {
 
     fun findFreePort(): Int = ServerSocket(0).use { it.localPort }
 
+    /** Publish atomically: temp file in the same dir -> owner-only perms (POSIX) -> atomic move.
+     * Readers see either the old or the new complete JSON, never a partial write (tofix #28). */
     fun create(port: Int, info: LockInfo, home: File = File(System.getProperty("user.home"))): File {
         val file = File(dir(home), "$port.lock")
-        file.writeText(json.encodeToString(LockInfo.serializer(), info))
+        val tmp = java.nio.file.Files.createTempFile(dir(home).toPath(), "$port.", ".tmp")
+        try {
+            java.nio.file.Files.writeString(tmp, json.encodeToString(LockInfo.serializer(), info))
+            if (tmp.fileSystem.supportedFileAttributeViews().contains("posix")) {
+                java.nio.file.Files.setPosixFilePermissions(tmp, setOf(
+                    java.nio.file.attribute.PosixFilePermission.OWNER_READ,
+                    java.nio.file.attribute.PosixFilePermission.OWNER_WRITE,
+                ))
+            }
+            val target = file.toPath()
+            var moved = false
+            var lastError: Exception? = null
+            var attempts = 0
+            while (!moved && attempts < 50) {
+                attempts++
+                try {
+                    java.nio.file.Files.move(tmp, target, java.nio.file.StandardCopyOption.ATOMIC_MOVE)
+                    moved = true
+                } catch (e: java.nio.file.AtomicMoveNotSupportedException) {
+                    java.nio.file.Files.move(tmp, target, java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+                    moved = true
+                } catch (e: java.io.IOException) {
+                    // Windows: a reader holding the target open can block the move; retry briefly.
+                    lastError = e
+                    Thread.sleep(10)
+                }
+            }
+            // Never degrade to a copy+delete fallback: partial visibility is the bug we're fixing.
+            if (!moved) throw lastError ?: java.io.IOException("Could not publish lockfile $file")
+        } finally {
+            java.nio.file.Files.deleteIfExists(tmp)
+        }
         return file
     }
 

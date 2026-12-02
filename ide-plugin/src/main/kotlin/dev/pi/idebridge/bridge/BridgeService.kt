@@ -46,19 +46,21 @@ class BridgeService(private val project: Project) : Disposable {
 
     private val handlers = mutableMapOf<String, ToolHandler>()
 
+    /** Failure-atomic (tofix #10): bind first, publish discovery metadata only after the
+     * server is up; any failure rolls back all state so a later retry can succeed. */
     fun start() {
         if (server != null) return
         workspaceFolders = computeWorkspaceFolders()
         val settings = BridgeSettings.getInstance().state
         val host = if (settings.bindAllInterfaces) "0.0.0.0" else "127.0.0.1"
-        port = LockFile.findFreePort()
+        val newPort = LockFile.findFreePort()
         val token = LockFile.newToken()
 
         registerTools()
 
         val srv = BridgeServer(
             host = host,
-            port = port,
+            port = newPort,
             authToken = token,
             handlers = handlers,
             notifications = { method, params, client -> onNotification(method, params, client) },
@@ -66,21 +68,38 @@ class BridgeService(private val project: Project) : Disposable {
             onConnected = { client -> log.info("pi client ${client.id} connected") },
             onDisconnected = { client -> DiffTools.cancelClient(client) },
         )
-        server = srv
-
-        LockFile.create(
-            port,
-            LockInfo(
-                workspaceFolders = workspaceFolders,
-                pid = ProcessHandle.current().pid(),
-                ideName = ApplicationNamesInfo.getInstance().fullProductNameWithEdition,
-                runningInWindows = SystemInfo.isWindows,
-                authToken = token,
-            ),
-        )
-        srv.start()
-        notifier = ContextNotifier(project, this, scope).also { it.start() }
-        log.info("PiJBridge listening on $host:$port for ${project.name}")
+        var lockCreated = false
+        try {
+            srv.start() // throws on bind failure (verified by BridgeServerBindTest)
+            LockFile.create(
+                newPort,
+                LockInfo(
+                    workspaceFolders = workspaceFolders,
+                    pid = ProcessHandle.current().pid(),
+                    ideName = ApplicationNamesInfo.getInstance().fullProductNameWithEdition,
+                    runningInWindows = SystemInfo.isWindows,
+                    authToken = token,
+                ),
+            )
+            lockCreated = true
+            server = srv
+            port = newPort
+            notifier = ContextNotifier(project, this, scope).also { it.start() }
+            log.info("PiJBridge listening on $host:$newPort for ${project.name}")
+        } catch (e: Exception) {
+            runCatching { srv.stop() }
+            if (lockCreated) runCatching { LockFile.delete(newPort) }
+            server = null
+            port = -1
+            notifier = null
+            log.warn("PiJBridge start failed for ${project.name}", e)
+            runCatching {
+                com.intellij.notification.NotificationGroupManager.getInstance().getNotificationGroup("PiJBridge")
+                    .createNotification("PiJBridge failed to start", e.message ?: e.toString(),
+                        com.intellij.notification.NotificationType.WARNING)
+                    .notify(project)
+            }
+        }
     }
 
     private fun registerTools() {

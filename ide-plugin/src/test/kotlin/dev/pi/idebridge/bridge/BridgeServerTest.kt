@@ -267,3 +267,28 @@ class BridgeServerTest {
         Unit
     }
 }
+// ---- tofix #10: bind failure must be observable from start() ----
+
+class BridgeServerBindTest {
+
+    @Test
+    fun `start on an occupied port throws`() {
+        java.net.ServerSocket(0).use { occupied ->
+            val server = BridgeServer(
+                host = "127.0.0.1",
+                port = occupied.localPort,
+                authToken = "t",
+                handlers = emptyMap(),
+                notifications = { _, _, _ -> },
+                scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+            )
+            try {
+                org.junit.jupiter.api.Assertions.assertThrows(Exception::class.java) {
+                    runBlocking { server.start() }
+                }
+            } finally {
+                runCatching { server.stop() }
+            }
+        }
+    }
+}

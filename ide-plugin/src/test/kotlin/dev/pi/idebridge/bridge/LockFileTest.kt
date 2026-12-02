@@ -74,3 +74,67 @@ class LockFileTest {
         assertTrue(port in 1024..65535, "port $port out of range")
     }
 }
+// ---- tofix #28: atomic publication + owner-only permissions ----
+
+class LockFilePublicationTest {
+
+    @TempDir lateinit var home: File
+
+    private fun info(token: String) = LockInfo(listOf("f:/x"), 1L, "IDE", runningInWindows = true, authToken = token)
+
+    @Test
+    fun `create publishes complete JSON and leaves no temp files`() {
+        LockFile.create(4244, info("first"), home)
+        LockFile.create(4244, info("second"), home) // replace
+        val dir = LockFile.dir(home)
+        val names = dir.listFiles()?.map { it.name } ?: emptyList()
+        assertEquals(listOf("4244.lock"), names, "no partial/temp files left behind")
+        val obj = kotlinx.serialization.json.Json.parseToJsonElement(File(dir, "4244.lock").readText()).jsonObject
+        assertEquals("second", obj["authToken"]!!.jsonPrimitive.content)
+    }
+
+    @Test
+    fun `lockfile is owner-only on POSIX filesystems`() {
+        val path = LockFile.create(4245, info("t"), home).toPath()
+        org.junit.jupiter.api.Assumptions.assumeTrue(path.fileSystem.supportedFileAttributeViews().contains("posix"))
+        val perms = java.nio.file.Files.getPosixFilePermissions(path)
+        assertEquals(setOf(java.nio.file.attribute.PosixFilePermission.OWNER_READ, java.nio.file.attribute.PosixFilePermission.OWNER_WRITE), perms)
+    }
+}
+
+class LockFileAtomicityTest {
+
+    @TempDir lateinit var home: File
+
+    @Test
+    fun `concurrent readers never observe a partial lockfile`() {
+        val info = LockInfo(listOf("f:/x"), 1L, "IDE", runningInWindows = true, authToken = "t0")
+        LockFile.create(4246, info, home)
+        val file = File(LockFile.dir(home), "4246.lock")
+        val malformed = java.util.concurrent.atomic.AtomicInteger(0)
+        val done = java.util.concurrent.atomic.AtomicBoolean(false)
+        val reader = Thread {
+            while (!done.get()) {
+                val text = try {
+                    file.readText()
+                } catch (e: java.io.IOException) {
+                    // Windows sharing violation while the target is being replaced: retryable, not partial data.
+                    continue
+                }
+                try {
+                    val obj = kotlinx.serialization.json.Json.parseToJsonElement(text).jsonObject
+                    if (obj["authToken"] == null) malformed.incrementAndGet()
+                } catch (e: Exception) {
+                    malformed.incrementAndGet() // successfully read but partial/invalid JSON
+                }
+            }
+        }
+        reader.start()
+        repeat(300) { i ->
+            LockFile.create(4246, info.copy(authToken = "t$i"), home)
+        }
+        done.set(true)
+        reader.join(5000)
+        assertEquals(0, malformed.get(), "readers saw partial/invalid JSON during publication")
+    }
+}
