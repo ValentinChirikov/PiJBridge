@@ -138,7 +138,8 @@ object DiagnosticTools {
         s >= HighlightSeverity.ERROR -> "Error"
         s >= HighlightSeverity.WARNING -> "Warning"
         s >= HighlightSeverity.WEAK_WARNING -> "Warning"
-        s >= HighlightSeverity.INFO -> "Information"
+        // processHighlights filters at WEAK_WARNING, so lower severities never reach here;
+        // keep a defensive fallback (avoids the deprecated HighlightSeverity.INFO).
         else -> "Hint"
     }
 }
