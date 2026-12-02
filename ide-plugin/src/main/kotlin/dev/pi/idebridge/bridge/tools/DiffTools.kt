@@ -54,6 +54,9 @@ import javax.swing.JPanel
  */
 object DiffTools {
 
+    /** Marks Pi-owned diff requests so DiffViewerExtension leaves unrelated IDE diffs alone (tofix #22). */
+    val PI_DIFF_MARKER: com.intellij.openapi.util.Key<Boolean> = com.intellij.openapi.util.Key.create("pijbridge.diff.request")
+
     private class Pending(
         val project: Project,
         val chain: SimpleDiffRequestChain,
@@ -212,6 +215,7 @@ object DiffTools {
             tabName, originalContent, proposedContent,
             (if (originalFile != null) "Original: " else "New: ") + oldPath, "Proposed",
         )
+        request.putUserData(PI_DIFF_MARKER, true)
         request.putUserData(DiffUserDataKeys.FORCE_READ_ONLY_CONTENTS, booleanArrayOf(true, false))
         request.putUserData(DiffUserDataKeys.PREFERRED_FOCUS_SIDE, Side.RIGHT)
 

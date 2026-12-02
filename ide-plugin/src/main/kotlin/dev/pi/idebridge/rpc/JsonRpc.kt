@@ -11,7 +11,8 @@ import kotlinx.serialization.json.putJsonObject
 sealed interface Parsed {
     data class Request(val id: JsonElement, val method: String, val params: JsonObject) : Parsed
     data class Notification(val method: String, val params: JsonObject) : Parsed
-    data class Invalid(val reason: String) : Parsed
+    /** [responseId] null = stay silent (invalid notification); JsonNull = respond with null id. */
+    data class Invalid(val reason: String, val code: Int = -32600, val responseId: JsonElement? = null) : Parsed
 }
 
 /** JSON-RPC 2.0 framing over WS text frames. Classifies only requests/notifications. */
@@ -20,21 +21,21 @@ object JsonRpc {
     fun parse(frame: String): Parsed {
         val obj = try {
             Json.parseToJsonElement(frame) as? JsonObject
-                ?: return Parsed.Invalid("frame is not a JSON object")
+                ?: return Parsed.Invalid("frame is not a JSON object", -32600, kotlinx.serialization.json.JsonNull)
         } catch (e: Exception) {
-            return Parsed.Invalid("malformed JSON: ${e.message}")
+            return Parsed.Invalid("malformed JSON: ${e.message}", -32700, kotlinx.serialization.json.JsonNull)
         }
+        val id = obj["id"]
         if ((obj["jsonrpc"] as? JsonPrimitive)?.content != "2.0") {
-            return Parsed.Invalid("missing or wrong jsonrpc version")
+            return Parsed.Invalid("missing or wrong jsonrpc version", -32600, id ?: kotlinx.serialization.json.JsonNull)
         }
         val method = (obj["method"] as? JsonPrimitive)?.takeIf { it.isString }?.content
-            ?: return Parsed.Invalid("missing method")
+            ?: return Parsed.Invalid("missing method", -32600, id ?: kotlinx.serialization.json.JsonNull)
         val params = when (val p = obj["params"]) {
             null -> JsonObject(emptyMap())
             is JsonObject -> p
-            else -> return Parsed.Invalid("params is not an object")
+            else -> return Parsed.Invalid("params is not an object", -32602, id)
         }
-        val id = obj["id"]
         return if (id != null) Parsed.Request(id, method, params) else Parsed.Notification(method, params)
     }
 

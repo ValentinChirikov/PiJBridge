@@ -99,3 +99,43 @@ class JsonRpcTest {
         assertEquals(JsonPrimitive(true), err["isError"])
     }
 }
+// ---- tofix #11: protocol error classification ----
+
+class JsonRpcErrorClassTest {
+
+    private fun invalid(frame: String): Parsed.Invalid = JsonRpc.parse(frame) as Parsed.Invalid
+
+    @org.junit.jupiter.api.Test
+    fun `malformed JSON is parse error -32700 with null response id`() {
+        val p = invalid("not json at all")
+        org.junit.jupiter.api.Assertions.assertEquals(-32700, p.code)
+        org.junit.jupiter.api.Assertions.assertEquals(kotlinx.serialization.json.JsonNull, p.responseId)
+    }
+
+    @org.junit.jupiter.api.Test
+    fun `non-object frame is invalid request -32600`() {
+        org.junit.jupiter.api.Assertions.assertEquals(-32600, invalid("[1,2,3]").code)
+        org.junit.jupiter.api.Assertions.assertEquals(-32600, invalid("""{"hello":"world"}""").code)
+    }
+
+    @org.junit.jupiter.api.Test
+    fun `missing method keeps the request id for the error response`() {
+        val p = invalid("""{"jsonrpc":"2.0","id":7}""")
+        org.junit.jupiter.api.Assertions.assertEquals(-32600, p.code)
+        org.junit.jupiter.api.Assertions.assertEquals(kotlinx.serialization.json.JsonPrimitive(7), p.responseId)
+    }
+
+    @org.junit.jupiter.api.Test
+    fun `non-object params is invalid params -32602 with id`() {
+        val p = invalid("""{"jsonrpc":"2.0","id":7,"method":"m","params":"str"}""")
+        org.junit.jupiter.api.Assertions.assertEquals(-32602, p.code)
+        org.junit.jupiter.api.Assertions.assertEquals(kotlinx.serialization.json.JsonPrimitive(7), p.responseId)
+    }
+
+    @org.junit.jupiter.api.Test
+    fun `notification with invalid params stays silent`() {
+        val p = invalid("""{"jsonrpc":"2.0","method":"m","params":"str"}""")
+        org.junit.jupiter.api.Assertions.assertEquals(-32602, p.code)
+        org.junit.jupiter.api.Assertions.assertNull(p.responseId)
+    }
+}

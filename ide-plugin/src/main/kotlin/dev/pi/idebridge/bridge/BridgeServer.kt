@@ -109,7 +109,10 @@ class BridgeServer(
                 when (val parsed = JsonRpc.parse(frame.readText())) {
                     is Parsed.Request -> clientScope.launch { dispatch(client, parsed) }
                     is Parsed.Notification -> notifications(parsed.method, parsed.params, client)
-                    is Parsed.Invalid -> Unit // ignore malformed frames
+                    is Parsed.Invalid -> parsed.responseId?.let { rid ->
+                        val frame = JsonRpc.error(rid, parsed.code, parsed.reason)
+                        clientScope.launch { runCatching { client.send(frame) } }
+                    }
                 }
             }
         } finally {
