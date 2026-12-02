@@ -38,8 +38,16 @@ object DiagnosticTools {
                 if (it is kotlinx.serialization.json.JsonPrimitive && it.isString) it.content else null
             }
             val files = targetFiles(project, uri)
-            ToolResult.json(buildJsonObject { put("files", collect(project, files)) })
+            ToolResult.json(payload(collect(project, files)))
         }
+    }
+
+    /** tofix #12: analysis that timed out yields stale/partial highlights — flag it. */
+    class DiagnosticsResult(val files: JsonArray, val incomplete: Boolean)
+
+    internal fun payload(result: DiagnosticsResult): JsonObject = buildJsonObject {
+        put("files", result.files)
+        if (result.incomplete) put("incomplete", true)
     }
 
     private suspend fun targetFiles(project: Project, uri: String?): List<VirtualFile> =
@@ -60,11 +68,12 @@ object DiagnosticTools {
      * passes false to read already-computed highlights WITHOUT restarting — restarting
      * from a daemonFinished listener would re-trigger itself in a loop.
      */
-    suspend fun collect(project: Project, files: List<VirtualFile>, awaitAnalysis: Boolean = true): JsonArray {
-        if (files.isEmpty()) return JsonArray(emptyList())
+    suspend fun collect(project: Project, files: List<VirtualFile>, awaitAnalysis: Boolean = true): DiagnosticsResult {
+        if (files.isEmpty()) return DiagnosticsResult(JsonArray(emptyList()), incomplete = false)
         val psiFiles = readAction { files.mapNotNull { PsiManager.getInstance(project).findFile(it) } }
-        if (psiFiles.isEmpty()) return JsonArray(emptyList())
+        if (psiFiles.isEmpty()) return DiagnosticsResult(JsonArray(emptyList()), incomplete = false)
 
+        var incomplete = false
         if (awaitAnalysis) {
             val done = CompletableDeferred<Unit>()
             val connection = project.messageBus.connect()
@@ -78,11 +87,11 @@ object DiagnosticTools {
                 val daemon = DaemonCodeAnalyzerEx.getInstanceEx(project)
                 psiFiles.forEach { daemon.restart(it) }
             }
-            withTimeoutOrNull(5000) { done.await() }
+            incomplete = withTimeoutOrNull(5000) { done.await() } == null
             connection.disconnect()
         }
 
-        return readAction {
+        val arr = readAction {
             kotlinx.serialization.json.buildJsonArray {
                 for (psi in psiFiles) {
                     val doc = psi.fileDocument
@@ -94,6 +103,7 @@ object DiagnosticTools {
                 }
             }
         }
+        return DiagnosticsResult(arr, incomplete)
     }
 
     private fun diagnosticsFor(doc: Document, project: Project): JsonArray {

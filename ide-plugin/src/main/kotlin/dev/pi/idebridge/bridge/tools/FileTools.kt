@@ -39,34 +39,34 @@ object FileTools {
         val startText = params["startText"]?.jsonPrimitive?.content
         val endText = params["endText"]?.jsonPrimitive?.content
         val selectToEndOfLine = params["selectToEndOfLine"]?.jsonPrimitive?.booleanOrNull ?: false
-        withContext(Dispatchers.EDT) {
+        // tofix #25: select in the editor OF THE OPENED FILE (works with makeFrontmost=false),
+        // and report an error when the file has no text editor instead of silently no-oping.
+        val selectionError = withContext(Dispatchers.EDT) {
             file.refresh(false, false)
-            FileEditorManager.getInstance(project).openFile(file, makeFrontmost)
+            val editors = FileEditorManager.getInstance(project).openFile(file, makeFrontmost)
             if (startText != null) {
-                selectTextRange(project, file, startText, endText, selectToEndOfLine)
-            }
+                val editor = editors.filterIsInstance<com.intellij.openapi.fileEditor.TextEditor>().firstOrNull()?.editor
+                if (editor == null) {
+                    "startText: no text editor available for $filePath"
+                } else {
+                    selectTextRange(editor, startText, endText, selectToEndOfLine)
+                    null
+                }
+            } else null
         }
-        return ToolResult.text("OK")
+        return selectionError?.let { ToolResult.error(it) } ?: ToolResult.text("OK")
     }
 
     private fun selectTextRange(
-        project: Project,
-        file: VirtualFile,
+        editor: com.intellij.openapi.editor.Editor,
         startText: String,
         endText: String?,
         selectToEndOfLine: Boolean,
     ) {
-        val editor = FileEditorManager.getInstance(project).selectedTextEditor ?: return
         val doc = editor.document
-        if (com.intellij.openapi.fileEditor.FileDocumentManager.getInstance().getFile(doc) != file) return
-        val text = doc.text
-        val start = text.indexOf(startText)
-        if (start < 0) return
-        var end = start + startText.length
-        if (endText != null) {
-            val e = text.indexOf(endText, start)
-            if (e >= 0) end = e + endText.length
-        }
+        val range = findSelection(doc.text, startText, endText) ?: return
+        val start = range.first
+        var end = range.second
         if (selectToEndOfLine) {
             val line = doc.getLineNumber(end)
             end = doc.getLineEndOffset(line)
@@ -76,20 +76,43 @@ object FileTools {
         editor.scrollingModel.scrollToCaret(com.intellij.openapi.editor.ScrollType.CENTER)
     }
 
+    /** Pure start/end offset lookup for startText..endText (tofix #25 testable core). */
+    internal fun findSelection(text: String, startText: String, endText: String?): Pair<Int, Int>? {
+        val start = text.indexOf(startText)
+        if (start < 0) return null
+        var end = start + startText.length
+        if (endText != null) {
+            val e = text.indexOf(endText, start)
+            if (e >= 0) end = e + endText.length
+        }
+        return start to end
+    }
+
     private suspend fun openFiles(project: Project, params: JsonObject): ToolResult {
         val paths = params["paths"]?.jsonArray?.map { it.jsonPrimitive.content }
             ?: return ToolResult.error("paths is required")
         val opened = mutableListOf<String>()
+        val failed = mutableListOf<String>()
         withContext(Dispatchers.EDT) {
             val fem = FileEditorManager.getInstance(project)
             for (p in paths) {
-                val file = IdeUtil.resolveFile(project, p) ?: continue
-                if (!file.exists()) continue
+                val file = IdeUtil.resolveFile(project, p)
+                if (file == null || !file.exists()) { failed.add(p); continue }
                 fem.openFile(file, true)
                 opened.add(p)
             }
         }
-        return ToolResult.text("OK")
+        return openFilesResult(opened, failed)
+    }
+
+    /** tofix #24: report what actually opened; error when nothing did. */
+    internal fun openFilesResult(opened: List<String>, failed: List<String>): ToolResult {
+        val json = buildJsonObject {
+            putJsonArray("opened") { opened.forEach { add(it) } }
+            putJsonArray("failed") { failed.forEach { add(it) } }
+        }
+        return if (opened.isEmpty() && failed.isNotEmpty()) ToolResult(listOf(json.toString()), isError = true)
+        else ToolResult.json(json)
     }
 
     private suspend fun closeTab(project: Project, params: JsonObject): ToolResult {

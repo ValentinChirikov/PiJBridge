@@ -104,7 +104,7 @@ class ContextNotifier(
             }
             // Read existing highlights without restarting the daemon (avoids a push loop).
             val diagnostics = DiagnosticTools.collect(project, files, awaitAnalysis = false)
-            service.broadcast("diagnostics_changed", buildJsonObject { put("files", diagnostics) })
+            service.broadcast("diagnostics_changed", buildJsonObject { put("files", diagnostics.files) })
         }
     }
 

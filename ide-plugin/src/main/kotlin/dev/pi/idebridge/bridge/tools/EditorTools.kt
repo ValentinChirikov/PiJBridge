@@ -35,7 +35,11 @@ object EditorTools {
             processor.setPostRunnable { done.complete(Unit) }
             processor.run()
         }
-        withTimeoutOrNull(10_000) { done.await() }
-        return ToolResult.text("OK")
+        val finished = withTimeoutOrNull(10_000) { done.await() } != null
+        return reformatResult(finished)
     }
+
+    /** tofix #12: a reformat that did not finish must not report success. */
+    internal fun reformatResult(finished: Boolean): ToolResult =
+        if (finished) ToolResult.text("OK") else ToolResult.error("Reformat did not finish within 10s")
 }
