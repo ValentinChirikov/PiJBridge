@@ -10,6 +10,10 @@ import org.jetbrains.plugins.terminal.LocalTerminalCustomizer
  * as a belt-and-braces fallback (see docs/superpowers/notes/terminal-spike.md).
  */
 class PiTerminalCustomizer : LocalTerminalCustomizer() {
+    // The non-deprecated replacement (List/EelDescriptor overload) only exists on 2025.2+;
+    // with sinceBuild 242 this override is the only variant compilable for all supported IDEs.
+    // The platform still invokes it on newer IDEs. Revisit when the floor rises to 252+.
+    @Suppress("OVERRIDE_DEPRECATION")
     override fun customizeCommandAndEnvironment(
         project: Project,
         workingDirectory: String?,

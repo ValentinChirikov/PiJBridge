@@ -10,7 +10,7 @@ plugins {
 }
 
 group = "dev.etsys"
-version = "0.2.4"
+version = "0.2.5"
 
 base {
     archivesName = "PiJBridge"
@@ -64,13 +64,21 @@ intellijPlatform {
         // Keep in sync with the latest section of ../CHANGELOG.md (bundled below).
         changeNotes.set(
             """
+            <b>0.2.5</b>:
+            <ul>
+              <li>Uses current platform APIs on 2025.x with compatible fallbacks for 2024.2:
+                  terminal shell path, daemon restart, and terminal-availability check no longer
+                  reference APIs deprecated on newer IDEs.</li>
+              <li>The terminal environment customizer keeps its legacy override (the replacement
+                  API does not exist on 2024.2); it is the single remaining deprecated-API notice
+                  on 2025.2+ and is still invoked by the platform.</li>
+            </ul>
             <b>0.2.4</b>:
             <ul>
               <li>Startup no longer shows modal dialogs: extension install/update is offered via
                   non-blocking notifications with Install/Update actions; unmanaged installs route
                   to Settings for review.</li>
               <li>Compatibility capped at 2026.2.x (since 2024.2).</li>
-              <li>Removed a deprecated API usage; plugin verifier reports no deprecated usages.</li>
             </ul>
             Full history: CHANGELOG.md (View changelog in Settings &rsaquo; Tools &rsaquo; PiJBridge).
             """.trimIndent()

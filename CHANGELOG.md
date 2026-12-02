@@ -12,6 +12,25 @@ MINOR, fix → PATCH) in both `ide-plugin/build.gradle.kts` and `pi-extension/pa
 adds a section below, and updates `changeNotes` in `build.gradle.kts`. Unreleased work may
 fold into the upcoming version; once released, the next change bumps again.
 
+## [0.2.5] - 2026-12-02
+
+### Fixed
+- Newer-IDE deprecations (invisible to the 242-floor verifier, flagged by Marketplace):
+  - Terminal shell path: `TerminalLocalOptions` on 2025.2+, legacy provider on 2024.2–2025.1
+    (reflective version-compat accessor).
+  - Daemon restart: reason-arg `restart(PsiFile, reason)` on 2025.x, `restart(PsiFile)` on
+    2024.2 (reflective shim; no common non-deprecated overload exists across the range).
+  - Toolbar action availability: Terminal tool-window registration check instead of the
+    deprecated `PluginDescriptor.isEnabled()` (also avoids internal `PluginSet` API whose
+    static-ness changed between 242 and 253).
+- Verified against both IC 2024.2.5 and IU 2025.3.4: Compatible on both. One deprecated-API
+  notice remains on 2025.2+: the `LocalTerminalCustomizer` override, whose replacement
+  (Eel-based) API does not exist on the 2024.2 floor; the platform still invokes it.
+
+### Changed
+- Release verification now includes the local newer IDE (`-Ppijbridge.idePath`) — the
+  242-floor verifier alone cannot see deprecations introduced in later platforms.
+
 ## [0.2.4] - 2026-12-02
 
 ### Fixed

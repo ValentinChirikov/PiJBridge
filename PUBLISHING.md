@@ -40,7 +40,8 @@ itself on upload — no local signing or publish tokens are needed for the manua
    cd pi-extension && npm test && npm run check
    cd ../ide-plugin
    ./gradlew test buildPlugin verifyPlugin            # verifier: IC 2024.2 floor
-   # optionally also against your local IDE:
+   # REQUIRED: also verify against a newer local IDE — Marketplace verifies against recent
+   # IDEs, and deprecations added after 242 are invisible to the floor verifier:
    ./gradlew verifyPlugin -Ppijbridge.idePath="C:/Program Files/JetBrains/IntelliJ IDEA 2025.3.4"
    ```
    The verifier must report **Compatible**; fix compatibility problems before uploading
@@ -64,6 +65,7 @@ Keep the listing compliant with JetBrains' [best practices for listing](https://
 
 - `runLocalIde` and the optional local-IDE verification read `pijbridge.idePath` from
   `~/.gradle/gradle.properties` (or `-Ppijbridge.idePath=...`, or `PIJBRIDGE_IDE_PATH`).
-- Compatibility range: `sinceBuild 242` (2024.2), no upper bound.
+- Compatibility range: `sinceBuild 242` (2024.2) → `untilBuild 262.*` (2026.2.x, incl. 2026.2.5.1).
+  Raise the cap only after verifying against a newer IDE.
 - The bundled pi extension is built from `pi-extension/` into the zip automatically
   (`bundleExtension` task) — never edit `build/bundled-extension` by hand.

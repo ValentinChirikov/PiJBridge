@@ -1,14 +1,13 @@
 package dev.etsys.pijbridge.actions
 
-import com.intellij.ide.plugins.PluginManagerCore
 import com.intellij.notification.NotificationGroupManager
 import com.intellij.notification.NotificationType
 import com.intellij.openapi.actionSystem.ActionUpdateThread
 import com.intellij.openapi.actionSystem.AnAction
 import com.intellij.openapi.actionSystem.AnActionEvent
 import com.intellij.openapi.application.ApplicationManager
-import com.intellij.openapi.extensions.PluginId
 import com.intellij.openapi.project.Project
+import com.intellij.openapi.wm.ToolWindowManager
 import dev.etsys.pijbridge.bridge.BridgeService
 import dev.etsys.pijbridge.icons.PiIcons
 import dev.etsys.pijbridge.settings.BridgeSettings
@@ -24,8 +23,11 @@ class OpenPiInTerminalAction : AnAction(PiIcons.PI) {
     override fun update(e: AnActionEvent) {
         val project = e.project
         val hide = BridgeSettings.getInstance().state.hideToolbarButton
-        val terminalAvailable =
-            PluginManagerCore.getPlugin(PluginId.getId("org.jetbrains.plugins.terminal"))?.isEnabled == true
+        // Tool-window registration reflects the terminal plugin being present AND enabled;
+        // stable public API across 242..262 (plugin-descriptor isEnabled is deprecated on 253+,
+        // PluginSet access is internal and changed static-ness between versions).
+        val terminalAvailable = project != null &&
+            ToolWindowManager.getInstance(project).getToolWindow("Terminal") != null
         e.presentation.isEnabledAndVisible = project != null && !hide && terminalAvailable
     }
 
@@ -46,8 +48,8 @@ class OpenPiInTerminalAction : AnAction(PiIcons.PI) {
      *  customizer is ignored by the engine (spike fallback). */
     private fun launchCommand(port: Int): String {
         val piCommand = BridgeSettings.getInstance().state.piCommand
-        val shell = ApplicationManager.getApplication()
-            .getService(TerminalOptionsProvider::class.java)?.shellPath
+        val shell = dev.etsys.pijbridge.terminal.ShellPathCompat.shellPath(
+            ApplicationManager.getApplication().getService(TerminalOptionsProvider::class.java))
         return LaunchCommand.forShell(shell, port, piCommand, com.intellij.openapi.util.SystemInfo.isWindows)
     }
 

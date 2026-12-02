@@ -86,7 +86,7 @@ object DiagnosticTools {
                 })
                 withContext(Dispatchers.EDT) {
                     val daemon = DaemonCodeAnalyzerEx.getInstanceEx(project)
-                    psiFiles.forEach { daemon.restart(it) }
+                    psiFiles.forEach { DaemonRestartCompat.restart(daemon, it) }
                 }
                 incomplete = withTimeoutOrNull(5000) { done.await() } == null
             } finally {
