@@ -6,26 +6,12 @@ import type { BridgeClient } from "./client.ts";
 import type { SettingsCache } from "./settings.ts";
 import { resolvePath, isInsideWorkspace, workspaceRelative } from "./paths.ts";
 import { PermissionGate, versionHasAutoApprove } from "./permissions.ts";
+import { previewEdits } from "./edit-match.ts";
 
-/**
- * Sequential in-memory replace; each oldText must occur exactly once at apply time.
- * Returns null on any mismatch (stale edit input -> pass through to pi's native error).
- */
-/** Mirror pi's edit matching: strip BOM and normalize CRLF -> LF so review engages on
+/** Mirror pi's normalization: strip BOM, CRLF and lone CR -> LF so review engages on
  * Windows (autocrlf) files. pi itself preserves untouched lines' endings on write. */
 function toLF(s: string): string {
-  return s.replace(/^\uFEFF/, "").replace(/\r\n/g, "\n");
-}
-
-export function applyEditsInMemory(content: string, edits: { oldText: string; newText: string }[]): string | null {
-  let result = content;
-  for (const { oldText, newText } of edits) {
-    const first = result.indexOf(oldText);
-    if (first < 0) return null;
-    if (result.indexOf(oldText, first + 1) >= 0) return null; // duplicate occurrence
-    result = result.slice(0, first) + newText + result.slice(first + oldText.length);
-  }
-  return result;
+  return s.replace(/^\uFEFF/, "").replace(/\r\n/g, "\n").replace(/\r/g, "\n");
 }
 
 /** Agent dir mirrors pi: PI_CODING_AGENT_DIR override, else ~/.pi/agent. */
@@ -103,8 +89,8 @@ export function setupInterception(
     const diskLF = toLF(diskContent);
     const proposed = isWrite
       ? toLF(event.input.content as string)
-      : applyEditsInMemory(diskLF, (event.input.edits as any[]).map((e) => ({ oldText: toLF(e.oldText), newText: toLF(e.newText) })));
-    if (proposed === null) return; // stale oldText -> pass through (Review Focus 1)
+      : previewEdits(diskLF, event.input.edits as any[]);
+    if (proposed === null) return; // pi would reject -> pass through to its native error
 
     const rel = workspaceRelative(path, workspaceFolders);
     try {

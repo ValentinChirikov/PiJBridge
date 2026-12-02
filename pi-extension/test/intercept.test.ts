@@ -9,7 +9,7 @@ import { BridgeClient } from "../src/client.ts";
 import type { IdeInfo } from "../src/discovery.ts";
 import { SettingsCache } from "../src/settings.ts";
 import { normalizePath } from "../src/paths.ts";
-import { applyEditsInMemory, setupInterception, detectAutoApproveBuild } from "../src/intercept.ts";
+import { setupInterception, detectAutoApproveBuild } from "../src/intercept.ts";
 
 const info = (port: number): IdeInfo => ({ port, authToken: "tok", workspaceFolders: [], ideName: "test" });
 
@@ -50,20 +50,7 @@ async function connectedClient(port: number): Promise<BridgeClient> {
 const reply = (ws: WebSocket, id: number, texts: string[]) =>
   ws.send(JSON.stringify({ jsonrpc: "2.0", id, result: { content: texts.map((t) => ({ type: "text", text: t })), isError: false } }));
 
-// ---- applyEditsInMemory (pure) ----
-
-test("applyEditsInMemory applies multi-edit in order", () => {
-  const out = applyEditsInMemory("a b c", [{ oldText: "a", newText: "x" }, { oldText: "c", newText: "z" }]);
-  assert.equal(out, "x b z");
-});
-
-test("applyEditsInMemory returns null on duplicate oldText", () => {
-  assert.equal(applyEditsInMemory("a a", [{ oldText: "a", newText: "x" }]), null);
-});
-
-test("applyEditsInMemory returns null on absent oldText", () => {
-  assert.equal(applyEditsInMemory("abc", [{ oldText: "zzz", newText: "x" }]), null);
-});
+// (Pure edit-matching tests live in edit-match.test.ts — previewEdits ports pi's semantics.)
 
 // ---- interception helpers ----
 
@@ -500,6 +487,44 @@ test("absolute path with .. resolving inside the workspace opens the diff", asyn
     await pi.fire("tool_call", editEvent(ws.dir + "/sub/../a.kt", [{ oldText: "foo", newText: "baz" }]), { cwd: ws.dir, signal: undefined });
     assert.ok(captured, "canonicalized inside path must engage review");
     assert.equal(captured.old_file_path, normalizePath(path));
+  } finally {
+    client.close(); await srv.close(); ws.cleanup();
+  }
+});
+
+// ---- Task 2: fuzzy edits must engage review (tofix #3) ----
+
+test("fuzzy-matchable edit (trailing whitespace) opens the diff with pi's result", async () => {
+  const ws = tempWorkspace();
+  const path = join(ws.dir, "a.kt");
+  writeFileSync(path, "foo   \nbar");
+  let captured: any = null;
+  const srv = await makeServer((m, sock) => { if (m.method === "openDiff") { captured = m.params; reply(sock, m.id, ["FILE_SAVED", m.params.new_file_contents]); } });
+  const client = await connectedClient(srv.port);
+  const pi = fakePi();
+  try {
+    setupInterception(pi as any, client, new SettingsCache(), ws.folders);
+    await pi.fire("tool_call", editEvent(path, [{ oldText: "foo\nbar", newText: "baz\nqux" }]), { signal: undefined });
+    assert.ok(captured, "natively-successful fuzzy edit must engage review");
+    assert.equal(captured.new_file_contents, "baz\nqux");
+  } finally {
+    client.close(); await srv.close(); ws.cleanup();
+  }
+});
+
+test("chained multi-edit (pi would reject) passes through without a diff", async () => {
+  const ws = tempWorkspace();
+  const path = join(ws.dir, "a.kt");
+  writeFileSync(path, "a");
+  let diffSent = false;
+  const srv = await makeServer((m, sock) => { if (m.method === "openDiff") { diffSent = true; reply(sock, m.id, ["FILE_SAVED", m.params.new_file_contents]); } });
+  const client = await connectedClient(srv.port);
+  const pi = fakePi();
+  try {
+    setupInterception(pi as any, client, new SettingsCache(), ws.folders);
+    const res = await pi.fire("tool_call", editEvent(path, [{ oldText: "a", newText: "b" }, { oldText: "b", newText: "c" }]), { signal: undefined });
+    assert.equal(diffSent, false, "pi rejects chained edits natively; no false preview");
+    assert.equal(res.find((r) => r?.block), undefined);
   } finally {
     client.close(); await srv.close(); ws.cleanup();
   }
