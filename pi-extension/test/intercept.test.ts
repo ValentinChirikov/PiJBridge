@@ -529,3 +529,88 @@ test("chained multi-edit (pi would reject) passes through without a diff", async
     client.close(); await srv.close(); ws.cleanup();
   }
 });
+
+// ---- Task 4: same-file batch projection (tofix #7) ----
+// pi's parallel pipeline preflights ALL sibling tool_call hooks before executing
+// any native write, so the second preview must use the first approved content.
+
+test("second same-file preview includes the first approved edit", async () => {
+  const ws = tempWorkspace();
+  const path = join(ws.dir, "a.kt");
+  writeFileSync(path, "one\ntwo");
+  const captured: any[] = [];
+  const srv = await makeServer((m, sock) => { if (m.method === "openDiff") { captured.push(m.params); reply(sock, m.id, ["FILE_SAVED", m.params.new_file_contents]); } });
+  const client = await connectedClient(srv.port);
+  const pi = fakePi();
+  try {
+    setupInterception(pi as any, client, new SettingsCache(), ws.folders);
+    const ev1 = editEvent(path, [{ oldText: "one", newText: "ONE" }]);
+    const ev2 = editEvent(path, [{ oldText: "two", newText: "TWO" }]);
+    // Real pi ordering: both preflights complete before either native write.
+    await pi.fire("tool_call", ev1, { signal: undefined });
+    await pi.fire("tool_call", ev2, { signal: undefined });
+    assert.equal(captured.length, 2);
+    assert.equal(captured[0].new_file_contents, "ONE\ntwo");
+    assert.equal(captured[1].new_file_contents, "ONE\nTWO", "second diff must contain the first change");
+    // Native writes now happen; tool_result clears the projection.
+    writeFileSync(path, "ONE\nTWO");
+    await pi.fire("tool_result", { toolName: "edit", input: ev1.input }, { signal: undefined });
+    await pi.fire("tool_result", { toolName: "edit", input: ev2.input }, { signal: undefined });
+    const ev3 = editEvent(path, [{ oldText: "ONE", newText: "1" }]);
+    await pi.fire("tool_call", ev3, { signal: undefined });
+    assert.equal(captured[2].new_file_contents, "1\nTWO", "after tool_result, disk is authoritative again");
+  } finally {
+    client.close(); await srv.close(); ws.cleanup();
+  }
+});
+
+test("hand-edited second same-file diff replaces against the projected base", async () => {
+  const ws = tempWorkspace();
+  const path = join(ws.dir, "a.kt");
+  writeFileSync(path, "one\ntwo");
+  let n = 0;
+  const srv = await makeServer((m, sock) => {
+    if (m.method === "openDiff") {
+      n++;
+      reply(sock, m.id, ["FILE_SAVED", n === 1 ? m.params.new_file_contents : "ONE\nTWO-HAND"]);
+    }
+  });
+  const client = await connectedClient(srv.port);
+  const pi = fakePi();
+  try {
+    setupInterception(pi as any, client, new SettingsCache(), ws.folders);
+    const ev1 = editEvent(path, [{ oldText: "one", newText: "ONE" }]);
+    const ev2 = editEvent(path, [{ oldText: "two", newText: "TWO" }]);
+    await pi.fire("tool_call", ev1, { signal: undefined });
+    await pi.fire("tool_call", ev2, { signal: undefined });
+    assert.deepEqual(ev2.input.edits, [{ oldText: "ONE\ntwo", newText: "ONE\nTWO-HAND" }],
+      "whole-file oldText must match disk AFTER the first native write");
+  } finally {
+    client.close(); await srv.close(); ws.cleanup();
+  }
+});
+
+test("rejected first edit leaves no projection for the second", async () => {
+  const ws = tempWorkspace();
+  const path = join(ws.dir, "a.kt");
+  writeFileSync(path, "one\ntwo");
+  const captured: any[] = [];
+  let n = 0;
+  const srv = await makeServer((m, sock) => {
+    if (m.method === "openDiff") {
+      n++; captured.push(m.params);
+      reply(sock, m.id, n === 1 ? ["DIFF_REJECTED"] : ["FILE_SAVED", m.params.new_file_contents]);
+    }
+  });
+  const client = await connectedClient(srv.port);
+  const pi = fakePi();
+  try {
+    setupInterception(pi as any, client, new SettingsCache(), ws.folders);
+    const res1 = await pi.fire("tool_call", editEvent(path, [{ oldText: "one", newText: "ONE" }]), { signal: undefined });
+    assert.ok(res1.find((r) => r?.block), "rejection blocks");
+    await pi.fire("tool_call", editEvent(path, [{ oldText: "two", newText: "TWO" }]), { signal: undefined });
+    assert.equal(captured[1].new_file_contents, "one\nTWO", "no projection from a rejected diff");
+  } finally {
+    client.close(); await srv.close(); ws.cleanup();
+  }
+});

@@ -35,9 +35,10 @@ export function detectAutoApproveBuild(dir: string = agentDir()): boolean {
  * single writer: the IDE never writes in intercept mode; on Apply we mutate event.input so
  * pi writes exactly the approved content. Reject blocks; bridge failure/abort passes through.
  *
- * Batch note: pi preflights sibling tool_calls sequentially, so a pending diff pauses the
- * whole batch (one review at a time — desired). We additionally serialize per file so two
- * edits to the same file in one batch diff against post-apply disk state.
+ * Batch note: pi preflights ALL sibling tool_call hooks before executing any native
+ * write (parallel pipeline). A per-file lock serializes reviews, and approved content
+ * is projected per path so the second same-file diff sees the first approved change;
+ * tool_result clears the projection once pi's native write has run.
  */
 export function setupInterception(
   pi: ExtensionAPI,
@@ -46,6 +47,13 @@ export function setupInterception(
   workspaceFolders: string[],
 ): void {
   const fileLocks = new Map<string, Promise<unknown>>();
+  // Approved-but-not-yet-written content per resolved path (same-file batch projection).
+  const projected = new Map<string, string>();
+
+  pi.on("tool_result", async (event: any, ctx: any) => {
+    if (event?.toolName !== "write" && event?.toolName !== "edit") return;
+    projected.delete(resolvePath(event.input?.path ?? "", ctx?.cwd ?? process.cwd()));
+  });
 
   // Defer to pi-permission-system when it is present and auto-approve covers own
   // asks (option A): it adjudicates edit/write itself, so no IDE diff is opened.
@@ -77,19 +85,22 @@ export function setupInterception(
   });
 
   async function interceptOne(event: any, ctx: any, isWrite: boolean, path: string): Promise<any> {
-    let diskContent: string;
-    if (existsSync(path)) {
-      diskContent = readFileSync(path, "utf8");
-    } else if (isWrite) {
-      diskContent = "";
-    } else {
-      return; // edit on a missing file -> pass through
+    let base = projected.get(path);
+    if (base === undefined) {
+      let diskContent: string;
+      if (existsSync(path)) {
+        diskContent = readFileSync(path, "utf8");
+      } else if (isWrite) {
+        diskContent = "";
+      } else {
+        return; // edit on a missing file -> pass through
+      }
+      base = toLF(diskContent);
     }
 
-    const diskLF = toLF(diskContent);
     const proposed = isWrite
       ? toLF(event.input.content as string)
-      : previewEdits(diskLF, event.input.edits as any[]);
+      : previewEdits(base, event.input.edits as any[]);
     if (proposed === null) return; // pi would reject -> pass through to its native error
 
     const rel = workspaceRelative(path, workspaceFolders);
@@ -108,9 +119,10 @@ export function setupInterception(
       const texts: string[] = (result.content ?? []).map((c: any) => c.text);
       if (texts[0] === "FILE_SAVED") {
         const finalText = toLF(texts[1] ?? "");
+        projected.set(path, finalText); // next same-file preview builds on this
         if (finalText !== proposed) {
           if (isWrite) event.input.content = finalText;
-          else event.input.edits = [{ oldText: diskLF, newText: finalText }];
+          else event.input.edits = [{ oldText: base, newText: finalText }];
         }
         return; // let pi write the approved content
       }
