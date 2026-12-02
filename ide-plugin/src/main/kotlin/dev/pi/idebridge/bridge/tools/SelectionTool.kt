@@ -28,6 +28,7 @@ object SelectionTool {
         val s = BridgeSettings.getInstance().state
         return buildJsonObject {
             put("diffReviewMode", s.diffReviewMode)
+            put("skipDiffForAutoApprove", s.skipDiffForAutoApprove)
             put("shareSelection", s.shareSelection)
             put("shareDiagnostics", s.shareDiagnostics)
         }

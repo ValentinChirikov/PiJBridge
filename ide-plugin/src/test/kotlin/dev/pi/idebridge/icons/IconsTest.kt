@@ -36,10 +36,10 @@ class IconsTest {
     }
 
     @Test
-    fun `action icons use theme-correct palette grays`() {
-        assertTrue(resourceText("/icons/pi.svg").contains("#6E6E6E"), "pi.svg light fill must be #6E6E6E")
-        assertTrue(resourceText("/icons/sendToPi.svg").contains("#6E6E6E"), "sendToPi.svg light fill must be #6E6E6E")
-        assertTrue(resourceText("/icons/pi_dark.svg").contains("#AFB1B3"), "pi_dark.svg must fill with #AFB1B3")
-        assertTrue(resourceText("/icons/sendToPi_dark.svg").contains("#AFB1B3"), "sendToPi_dark.svg must fill with #AFB1B3")
+    fun `action icons use the New UI toolbar palette (expui literals)`() {
+        assertTrue(resourceText("/icons/pi.svg").contains("#6C707E"), "pi.svg light stroke must be #6C707E")
+        assertTrue(resourceText("/icons/sendToPi.svg").contains("#6C707E"), "sendToPi.svg light must be #6C707E")
+        assertTrue(resourceText("/icons/pi_dark.svg").contains("#CED0D6"), "pi_dark.svg must use #CED0D6")
+        assertTrue(resourceText("/icons/sendToPi_dark.svg").contains("#CED0D6"), "sendToPi_dark.svg must use #CED0D6")
     }
 }

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { PermissionGate } from "../src/permissions.ts";
+import { PermissionGate, versionHasAutoApprove } from "../src/permissions.ts";
 
 test("no flag, no events -> diff stays", () => {
   const g = new PermissionGate([]);
@@ -50,5 +50,65 @@ test("garbage / undefined events are tolerated", () => {
   g.observe(undefined);
   g.observe({});
   g.observe({ resolution: 123 as any });
+  assert.equal(g.shouldSkipDiff, false);
+});
+
+// ---- auto-approve build (version) signal ----
+
+test("versionHasAutoApprove matches only string versions containing the marker", () => {
+  assert.equal(versionHasAutoApprove("46.2.0-auto-approve.1"), true);
+  assert.equal(versionHasAutoApprove("46.1.0"), false);
+  assert.equal(versionHasAutoApprove(undefined), false);
+  assert.equal(versionHasAutoApprove(46), false);
+});
+
+test("auto-approve build alone -> skip diff (implies presence)", () => {
+  const g = new PermissionGate([]);
+  g.markAutoApproveBuild();
+  assert.equal(g.shouldSkipDiff, true);
+});
+
+test("build signal is latched: later user-prompt decision does not cancel it", () => {
+  const g = new PermissionGate([]);
+  g.markAutoApproveBuild();
+  g.observe({ resolution: "user_approved" });
+  assert.equal(g.shouldSkipDiff, true);
+});
+
+// ---- authorizerChain (permission-judge) resolutions ----
+
+test("local authorizer_allowed (judge chain) -> skip diff", () => {
+  const g = new PermissionGate([]);
+  g.markPresent();
+  g.observe({ resolution: "authorizer_allowed", forwarding: null });
+  assert.equal(g.shouldSkipDiff, true);
+});
+
+test("forwarded authorizer_allowed does not cover own asks", () => {
+  const g = new PermissionGate([]);
+  g.observe({ resolution: "authorizer_allowed", forwarding: { requesterAgentName: "child", requesterSessionId: "s2" } });
+  assert.equal(g.shouldSkipDiff, false);
+});
+
+test("user-prompt decision after authorizer_allowed turns it off", () => {
+  const g = new PermissionGate([]);
+  g.observe({ resolution: "authorizer_allowed" });
+  assert.equal(g.shouldSkipDiff, true);
+  g.observe({ resolution: "user_approved" });
+  assert.equal(g.shouldSkipDiff, false);
+});
+
+test("prompt_unanswered (human was prompted) turns auto-approve off", () => {
+  const g = new PermissionGate(["pi", "--auto-approve"]);
+  g.markPresent();
+  assert.equal(g.shouldSkipDiff, true);
+  g.observe({ resolution: "prompt_unanswered" });
+  assert.equal(g.shouldSkipDiff, false);
+});
+
+test("authorizer_denied / gate_error carry no skip signal", () => {
+  const g = new PermissionGate([]);
+  g.observe({ resolution: "authorizer_denied" });
+  g.observe({ resolution: "gate_error" });
   assert.equal(g.shouldSkipDiff, false);
 });

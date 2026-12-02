@@ -17,7 +17,7 @@ import java.io.File
 
 class PiBridgeStartup : ProjectActivity {
     override suspend fun execute(project: Project) {
-        logger<PiBridgeStartup>().info("Pi IDE Bridge starting for ${project.name}")
+        logger<PiBridgeStartup>().info("PiJBridge starting for ${project.name}")
         BridgeService.getInstance(project).start()
         if (BridgeSettings.getInstance().state.autoInstallExtension) installExtension(project)
     }
@@ -32,7 +32,7 @@ class PiBridgeStartup : ProjectActivity {
             if (st.upToDate) return
             if (st.hasLocalEdits) {
                 notify(project, "pi-ide extension has local edits",
-                    "Bundled update skipped to preserve your changes in ${target.path}. Update from Settings › Tools › Pi IDE Bridge.")
+                    "Bundled update skipped to preserve your changes in ${target.path}. Update from Settings › Tools › PiJBridge.")
                 return
             }
             val msg = if (!st.installed)
@@ -40,7 +40,7 @@ class PiBridgeStartup : ProjectActivity {
             else
                 "Update the pi-ide extension ${st.installedVersion} → ${st.bundledVersion}?\n${target.path}"
             val yes = withContext(Dispatchers.EDT) {
-                Messages.showYesNoDialog(project, msg, "Pi IDE Bridge", Messages.getQuestionIcon()) == Messages.YES
+                Messages.showYesNoDialog(project, msg, "PiJBridge", Messages.getQuestionIcon()) == Messages.YES
             }
             if (!yes) return
             when (withContext(Dispatchers.IO) { ExtensionInstaller.installOrUpdate(target, bundled) }) {
@@ -54,7 +54,7 @@ class PiBridgeStartup : ProjectActivity {
     }
 
     private fun notify(project: Project, title: String, body: String) {
-        NotificationGroupManager.getInstance().getNotificationGroup("Pi IDE Bridge")
+        NotificationGroupManager.getInstance().getNotificationGroup("PiJBridge")
             .createNotification(title, body, NotificationType.INFORMATION).notify(project)
     }
 }

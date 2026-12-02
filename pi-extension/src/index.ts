@@ -9,7 +9,7 @@ import { setupContext } from "./context.ts";
 import { setupInterception } from "./intercept.ts";
 
 /**
- * Pi IDE Bridge extension. Inert unless PI_IDE_PORT is in the environment (i.e. pi was
+ * PiJBridge extension. Inert unless PI_IDE_PORT is in the environment (i.e. pi was
  * launched inside the IDE's terminal). The factory only registers tools/commands/handlers;
  * the socket is opened in session_start and closed in session_shutdown (no factory resources).
  */

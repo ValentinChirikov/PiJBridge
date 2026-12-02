@@ -1,12 +1,16 @@
 <idea-plugin>
     <id>dev.pi.idebridge</id>
-    <name>Pi IDE Bridge</name>
-    <vendor>pi</vendor>
+    <name>PiJBridge</name>
+    <vendor url="https://github.com/ValentinChirikov/PiJBridge" email="valc@etsys.dev">Valiantsin Chyrykau</vendor>
 
     <description><![CDATA[
     Bridges the pi coding agent to this IDE: launch pi in the terminal, review every
     pi edit in the IDE diff viewer, share live selection and diagnostics, and click
     file paths in terminal output. Requires the companion pi-ide extension.
+    <p>The author of PiJBridge is in no way affiliated with, related to, or endorsed by
+    the authors of third-party packages suggested by this plugin (including
+    @gotgenes/pi-permission-system). Suggestions are for convenience only; review any
+    package before installing.</p>
     ]]></description>
 
     <depends>com.intellij.modules.platform</depends>
@@ -15,10 +19,10 @@
     <extensions defaultExtensionNs="com.intellij">
         <postStartupActivity implementation="dev.pi.idebridge.startup.PiBridgeStartup"/>
         <diff.DiffExtension implementation="dev.pi.idebridge.bridge.DiffViewerExtension"/>
-        <notificationGroup id="Pi IDE Bridge" displayType="BALLOON"/>
+        <notificationGroup id="PiJBridge" displayType="BALLOON"/>
         <consoleFilterProvider implementation="dev.pi.idebridge.terminal.PiConsoleFilterProvider"/>
         <applicationConfigurable parentId="tools" instance="dev.pi.idebridge.settings.BridgeSettingsConfigurable"
-                                 id="dev.pi.idebridge.settings" displayName="Pi IDE Bridge"/>
+                                 id="dev.pi.idebridge.settings" displayName="PiJBridge"/>
     </extensions>
 
     <actions>

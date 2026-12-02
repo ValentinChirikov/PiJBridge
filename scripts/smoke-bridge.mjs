@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Smoke client for the Pi IDE Bridge. Node >= 22 (global WebSocket, zero deps).
+// Smoke client for the PiJBridge. Node >= 22 (global WebSocket, zero deps).
 // Usage: node scripts/smoke-bridge.mjs <method> ['<paramsJson>'] [--cancel-after <ms>]
 // Picks the NEWEST ~/.pi/ide/*.lock (smoke tooling only — the extension never scans).
 import { readdirSync, readFileSync, statSync } from "node:fs";

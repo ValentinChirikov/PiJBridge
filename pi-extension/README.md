@@ -1,7 +1,7 @@
-# pi-ide — Pi extension for the Pi IDE Bridge
+# pi-ide — Pi extension for the PiJBridge
 
 Gives [pi](https://github.com/earendil-works/pi) a first-class IDE experience when it runs
-inside a JetBrains terminal with the **Pi IDE Bridge** plugin installed: IDE diff review of
+inside a JetBrains terminal with the **PiJBridge** plugin installed: IDE diff review of
 every edit, live selection context, diagnostics, file tools, and `@file#Lx-y` references.
 
 **Zero runtime dependencies.** Uses Node ≥ 22's built-in `WebSocket`. `typebox`, `ws`,

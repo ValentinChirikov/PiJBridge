@@ -1,4 +1,6 @@
-# Pi IDE Bridge
+# PiJBridge
+
+Plugin home: <https://github.com/ValentinChirikov/PiJBridge>
 
 Give the **pi** coding agent a first-class JetBrains IDE experience: launch pi in the IDE
 terminal, review every pi edit in the IDE diff viewer, share live selection and diagnostics,
@@ -57,7 +59,7 @@ Then launch pi from the IDE terminal (Ctrl+Esc or the toolbar **pi** button). Se
 
 ## Settings
 
-*Settings › Tools › Pi IDE Bridge*: pi command, **diff review mode** (Intercept edits /
+*Settings › Tools › PiJBridge*: pi command, **diff review mode** (Intercept edits /
 Tool only / Off), share selection, share diagnostics, bind-all-interfaces, hide toolbar
 button. Changes are pushed live to connected pi sessions.
 
@@ -83,3 +85,10 @@ cd pi-extension && npm test           # TS unit tests (discovery, client, tools,
   interception all work in the Reworked engine.
 - The optional `intellij-index` MCP server is a companion, never a dependency
   (`/ide setup-mcp`).
+
+## Disclaimer
+
+The author of PiJBridge is in no way affiliated with, related to, or endorsed by the
+authors of any third-party packages suggested by this plugin (including
+`@gotgenes/pi-permission-system`). Install suggestions are provided for convenience only;
+review any package before installing it.

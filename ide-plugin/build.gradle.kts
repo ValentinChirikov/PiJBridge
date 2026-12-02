@@ -9,7 +9,7 @@ plugins {
 }
 
 group = "dev.pi.idebridge"
-version = "0.1.0"
+version = "0.2.0"
 
 kotlin {
     jvmToolchain(21)
@@ -53,8 +53,27 @@ dependencies {
 intellijPlatform {
     pluginConfiguration {
         id = "dev.pi.idebridge"
-        name = "Pi IDE Bridge"
+        name = "PiJBridge"
         version = project.version.toString()
+        // Keep in sync with the latest section of ../CHANGELOG.md (bundled below).
+        changeNotes.set(
+            """
+            <b>0.2.0</b>
+            <ul>
+              <li>Toggle: skip IDE diff when pi-permission-system auto-approve is detected
+                  (runtime decisions, --auto-approve flag, or an auto-approve build version).</li>
+              <li>Permission system row: installed-version status and one-click
+                  pi install npm:@gotgenes/pi-permission-system in a terminal tab.</li>
+              <li>Settings panel: Reworked-terminal flicker warning with workarounds; grouped layout.</li>
+              <li>Bundled changelog, viewable from the settings panel.</li>
+              <li>Non-affiliation disclaimer for suggested third-party packages.</li>
+              <li>Fix: judge-chain auto-approve (authorizer_allowed) now skips the IDE diff;
+                  prompt_unanswered cancels the defer.</li>
+              <li>Fix: toolbar icons match the platform New UI palette and stroke weight.</li>
+            </ul>
+            Full history: CHANGELOG.md (View changelog in Settings &rsaquo; Tools &rsaquo; PiJBridge).
+            """.trimIndent()
+        )
         ideaVersion {
             sinceBuild = "242"
             untilBuild = provider { null }
@@ -93,6 +112,8 @@ tasks {
     }
     processResources {
         from(bundleExtension) { into("bundled-extension") }
+        // Bundle the repo changelog so the settings panel can show it offline.
+        from(project.file("../CHANGELOG.md"))
     }
     test {
         useJUnitPlatform()

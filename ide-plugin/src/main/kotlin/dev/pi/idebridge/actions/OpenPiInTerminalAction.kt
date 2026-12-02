@@ -56,10 +56,10 @@ class OpenPiInTerminalAction : AnAction(PiIcons.PI) {
         val exe = piCommand.substringBefore(' ').trim('"', '\'')
         ApplicationManager.getApplication().executeOnPooledThread {
             if (!onPath(exe)) {
-                NotificationGroupManager.getInstance().getNotificationGroup("Pi IDE Bridge")
+                NotificationGroupManager.getInstance().getNotificationGroup("PiJBridge")
                     .createNotification(
                         "pi command not found",
-                        "Could not find '$exe' on PATH. Set the pi command in Settings › Tools › Pi IDE Bridge.",
+                        "Could not find '$exe' on PATH. Set the pi command in Settings › Tools › PiJBridge.",
                         NotificationType.WARNING,
                     ).notify(project)
             }

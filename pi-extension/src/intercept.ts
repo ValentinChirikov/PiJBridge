@@ -1,9 +1,11 @@
 import { existsSync, readFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
 import { isToolCallEventType, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import type { BridgeClient } from "./client.ts";
 import type { SettingsCache } from "./settings.ts";
 import { normalizePath, isInsideWorkspace, workspaceRelative } from "./paths.ts";
-import { PermissionGate } from "./permissions.ts";
+import { PermissionGate, versionHasAutoApprove } from "./permissions.ts";
 
 /**
  * Sequential in-memory replace; each oldText must occur exactly once at apply time.
@@ -26,6 +28,22 @@ export function applyEditsInMemory(content: string, edits: { oldText: string; ne
   return result;
 }
 
+/** Agent dir mirrors pi: PI_CODING_AGENT_DIR override, else ~/.pi/agent. */
+function agentDir(): string {
+  return process.env.PI_CODING_AGENT_DIR || join(homedir(), ".pi", "agent");
+}
+
+/** True when an installed pi-permission-system build advertises auto-approve in its version. */
+export function detectAutoApproveBuild(dir: string = agentDir()): boolean {
+  for (const name of ["@gotgenes/pi-permission-system", "pi-permission-system"]) {
+    try {
+      const pkg = JSON.parse(readFileSync(join(dir, "npm", "node_modules", name, "package.json"), "utf8"));
+      if (versionHasAutoApprove(pkg.version)) return true;
+    } catch { /* not installed / unreadable -> next candidate */ }
+  }
+  return false;
+}
+
 /**
  * Route pi's built-in edit/write through the IDE diff viewer (preview mode). pi stays the
  * single writer: the IDE never writes in intercept mode; on Apply we mutate event.input so
@@ -45,7 +63,11 @@ export function setupInterception(
 
   // Defer to pi-permission-system when it is present and auto-approve covers own
   // asks (option A): it adjudicates edit/write itself, so no IDE diff is opened.
+  // Presence/auto-approve comes from runtime broadcasts, the --auto-approve flag,
+  // or an installed build whose version contains 'auto-approve'. The IDE settings
+  // toggle (skipDiffForAutoApprove) gates the whole defer path.
   const gate = new PermissionGate();
+  if (detectAutoApproveBuild()) gate.markAutoApproveBuild();
   pi.events?.on?.("permissions:ready", () => gate.markPresent());
   pi.events?.on?.("permissions:decision", (e: any) => gate.observe(e));
 
@@ -55,7 +77,7 @@ export function setupInterception(
     if (!isWrite && !isEdit) return;
     if (settings.current.diffReviewMode !== "intercept") return;
     if (client.state !== "connected") return;
-    if (gate.shouldSkipDiff) return; // permission-system auto-approve adjudicates
+    if (settings.current.skipDiffForAutoApprove && gate.shouldSkipDiff) return; // permission-system auto-approve adjudicates
 
     const path = normalizePath((event.input as any).path);
     if (!isInsideWorkspace(path, workspaceFolders)) return;

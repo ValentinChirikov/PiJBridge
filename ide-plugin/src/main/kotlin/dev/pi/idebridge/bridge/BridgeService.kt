@@ -80,7 +80,7 @@ class BridgeService(private val project: Project) : Disposable {
         )
         srv.start()
         notifier = ContextNotifier(project, this, scope).also { it.start() }
-        log.info("Pi IDE Bridge listening on $host:$port for ${project.name}")
+        log.info("PiJBridge listening on $host:$port for ${project.name}")
     }
 
     private fun registerTools() {
@@ -129,7 +129,7 @@ class BridgeService(private val project: Project) : Disposable {
         server = null
         if (port > 0) LockFile.delete(port)
         scope.cancel()
-        log.info("Pi IDE Bridge stopped for ${project.name}")
+        log.info("PiJBridge stopped for ${project.name}")
     }
 
     companion object {

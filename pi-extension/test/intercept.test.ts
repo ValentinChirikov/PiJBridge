@@ -2,14 +2,14 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { WebSocketServer, type WebSocket } from "ws";
 import type { AddressInfo } from "node:net";
-import { mkdtempSync, writeFileSync, readFileSync, existsSync, rmSync } from "node:fs";
+import { mkdtempSync, writeFileSync, readFileSync, existsSync, rmSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BridgeClient } from "../src/client.ts";
 import type { IdeInfo } from "../src/discovery.ts";
 import { SettingsCache } from "../src/settings.ts";
 import { normalizePath } from "../src/paths.ts";
-import { applyEditsInMemory, setupInterception } from "../src/intercept.ts";
+import { applyEditsInMemory, setupInterception, detectAutoApproveBuild } from "../src/intercept.ts";
 
 const info = (port: number): IdeInfo => ({ port, authToken: "tok", workspaceFolders: [], ideName: "test" });
 
@@ -91,6 +91,27 @@ test("auto-approve active (permission-system present) skips the diff entirely", 
     assert.equal(diffSent, false, "no openDiff when auto-approve adjudicates");
     assert.equal(res.find((r) => r?.block), undefined, "pass-through, no block");
     assert.equal(ev.input.content, "hello", "input untouched");
+  } finally {
+    client.close(); await srv.close(); ws.cleanup();
+  }
+});
+
+test("judge-chain auto-approve (authorizer_allowed) skips the diff entirely", async () => {
+  const ws = tempWorkspace();
+  const path = join(ws.dir, "a.kt");
+  let diffSent = false;
+  const srv = await makeServer((m, sock) => { if (m.method === "openDiff") { diffSent = true; reply(sock, m.id, ["FILE_SAVED", m.params.new_file_contents]); } });
+  const client = await connectedClient(srv.port);
+  const pi = fakePi();
+  try {
+    setupInterception(pi as any, client, new SettingsCache(), ws.folders);
+    pi.fireEvent("permissions:ready", { sessionId: "s1" });
+    pi.fireEvent("permissions:decision", { resolution: "authorizer_allowed", forwarding: null });
+    const ev = writeEvent(path, "hello");
+    const res = await pi.fire("tool_call", ev, { signal: undefined });
+    assert.equal(diffSent, false, "no openDiff when the judge chain adjudicates");
+    assert.equal(res.find((r) => r?.block), undefined);
+    assert.equal(ev.input.content, "hello");
   } finally {
     client.close(); await srv.close(); ws.cleanup();
   }
@@ -336,5 +357,76 @@ test("mode tool-only sends no openDiff", async () => {
     assert.equal(srv.received.some((m) => m.method === "openDiff"), false);
   } finally {
     client.close(); await srv.close(); ws.cleanup();
+  }
+});
+
+// ---- skipDiffForAutoApprove toggle + installed auto-approve build ----
+
+function tempAgentDirWithPermissionSystem(version: string | null, scoped = true): { dir: string; cleanup: () => void } {
+  const dir = mkdtempSync(join(tmpdir(), "pi-ide-agent-"));
+  if (version !== null) {
+    const pkgDir = join(dir, "npm", "node_modules", scoped ? "@gotgenes/pi-permission-system" : "pi-permission-system");
+    mkdirSync(pkgDir, { recursive: true });
+    writeFileSync(join(pkgDir, "package.json"), JSON.stringify({ name: "pi-permission-system", version }));
+  }
+  return { dir, cleanup: () => rmSync(dir, { recursive: true, force: true }) };
+}
+
+test("detectAutoApproveBuild: marker version true, plain version false, missing false", () => {
+  const marker = tempAgentDirWithPermissionSystem("46.2.0-auto-approve.1");
+  const plain = tempAgentDirWithPermissionSystem("46.1.0");
+  const missing = tempAgentDirWithPermissionSystem(null);
+  const unscoped = tempAgentDirWithPermissionSystem("47.0.0-auto-approve", false);
+  try {
+    assert.equal(detectAutoApproveBuild(marker.dir), true);
+    assert.equal(detectAutoApproveBuild(plain.dir), false);
+    assert.equal(detectAutoApproveBuild(missing.dir), false);
+    assert.equal(detectAutoApproveBuild(unscoped.dir), true);
+  } finally {
+    marker.cleanup(); plain.cleanup(); missing.cleanup(); unscoped.cleanup();
+  }
+});
+
+test("toggle off: auto-approve decision no longer skips the diff", async () => {
+  const ws = tempWorkspace();
+  const path = join(ws.dir, "a.kt");
+  let captured: any = null;
+  const srv = await makeServer((m, sock) => { if (m.method === "openDiff") { captured = m.params; reply(sock, m.id, ["FILE_SAVED", m.params.new_file_contents]); } });
+  const client = await connectedClient(srv.port);
+  const pi = fakePi();
+  const settings = new SettingsCache();
+  settings.apply({ skipDiffForAutoApprove: false });
+  try {
+    setupInterception(pi as any, client, settings, ws.folders);
+    pi.fireEvent("permissions:ready", { sessionId: "s1" });
+    pi.fireEvent("permissions:decision", { resolution: "auto_approved", forwarding: null });
+    await pi.fire("tool_call", writeEvent(path, "hello"), { signal: undefined });
+    assert.ok(captured, "diff opens when the toggle is off");
+  } finally {
+    client.close(); await srv.close(); ws.cleanup();
+  }
+});
+
+test("installed auto-approve build skips the diff without any runtime events", async () => {
+  const ws = tempWorkspace();
+  const agent = tempAgentDirWithPermissionSystem("46.2.0-auto-approve.1");
+  const prevAgentDir = process.env.PI_CODING_AGENT_DIR;
+  process.env.PI_CODING_AGENT_DIR = agent.dir;
+  const path = join(ws.dir, "a.kt");
+  let diffSent = false;
+  const srv = await makeServer((m) => { if (m.method === "openDiff") diffSent = true; });
+  const client = await connectedClient(srv.port);
+  const pi = fakePi();
+  try {
+    setupInterception(pi as any, client, new SettingsCache(), ws.folders);
+    const ev = writeEvent(path, "hello");
+    const res = await pi.fire("tool_call", ev, { signal: undefined });
+    assert.equal(diffSent, false, "no openDiff for an auto-approve build");
+    assert.equal(res.find((r) => r?.block), undefined);
+    assert.equal(ev.input.content, "hello");
+  } finally {
+    if (prevAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
+    else process.env.PI_CODING_AGENT_DIR = prevAgentDir;
+    client.close(); await srv.close(); ws.cleanup(); agent.cleanup();
   }
 });
